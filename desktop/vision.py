@@ -95,7 +95,7 @@ def screenshot_for_vision(force: bool = False):
 
     buffer = io.BytesIO()
     quality = int(get("vision.jpeg_quality", 80))
-    img.save(buffer, format="JPEG", quality=quality, optimize=True)
+    img.save(buffer, format="JPEG", quality=quality)
     image_b64 = base64.b64encode(buffer.getvalue()).decode()
     packed = (image_b64, img_w, img_h, screen_w, screen_h)
     _shot_cache = (now, *packed)
@@ -124,6 +124,15 @@ def to_screen_coords(
     return x_px, y_px
 
 
+def from_model_coords(x_raw: float, y_raw: float, screen_w: int, screen_h: int) -> tuple[int, int]:
+    """Qwen3-VL отдаёт координаты в сетке 0..1000 по каждой оси, независимо от размера картинки."""
+    x = max(0.0, min(1000.0, float(x_raw)))
+    y = max(0.0, min(1000.0, float(y_raw)))
+    x_px = int(x / 1000.0 * screen_w)
+    y_px = int(y / 1000.0 * screen_h)
+    return max(0, min(screen_w - 1, x_px)), max(0, min(screen_h - 1, y_px))
+
+
 def _img_to_screen_coords(
     x_raw: float, y_raw: float, img_w: int, img_h: int, screen_w: int, screen_h: int
 ) -> tuple[int, int]:
@@ -139,7 +148,7 @@ def _parse_coords_legacy(answer: str, img_w: int, img_h: int, screen_w: int, scr
 
     x_raw = float(match.group(1))
     y_raw = float(match.group(2))
-    return to_screen_coords(x_raw, y_raw, img_w, img_h, screen_w, screen_h)
+    return from_model_coords(x_raw, y_raw, screen_w, screen_h)
 
 
 def _extract_json(answer: str) -> Optional[dict]:
@@ -155,9 +164,11 @@ def _extract_json(answer: str) -> Optional[dict]:
         return None
 
     try:
-        data = json.loads(text[start : end + 1])
+        from core.jsonutil import loads_loose
+
+        data = loads_loose(text[start : end + 1])
         return data if isinstance(data, dict) else None
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, ValueError):
         return None
 
 
@@ -182,7 +193,7 @@ def _parse_vision_response(
                 "reason": reason or "координаты не указаны",
             }
 
-        coords = to_screen_coords(float(x_val), float(y_val), img_w, img_h, screen_w, screen_h)
+        coords = from_model_coords(float(x_val), float(y_val), screen_w, screen_h)
         return {"coords": coords, "confidence": confidence, "reason": reason}
 
     coords = _parse_coords_legacy(answer, img_w, img_h, screen_w, screen_h)
@@ -233,7 +244,7 @@ def _find_screen_object_once(target: str) -> dict:
 - «видео» — центр превью, не заголовок.
 - Порядок (первое/второе) и позиция (справа/слева) обязательны, если указаны.
 
-Размер скриншота: {img_w} x {img_h}. Координаты — пиксели этого изображения.
+Координаты — в сетке 0..1000 по каждой оси: x=0 левый край, x=1000 правый, y=0 верх, y=1000 низ.
 
 Ответ ТОЛЬКО JSON:
 {{"found": true/false, "x": number|null, "y": number|null, "confidence": 0..1, "reason": "коротко"}}"""
@@ -244,7 +255,7 @@ def _find_screen_object_once(target: str) -> dict:
 
 {memory_hints}
 
-Центр кликабельной области в пикселях {img_w}x{img_h}."""
+Центр кликабельной области в сетке 0..1000."""
 
     print(f"Vision ищет объект: '{target}'")
 

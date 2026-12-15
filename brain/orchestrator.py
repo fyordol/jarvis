@@ -1,5 +1,4 @@
 """Единый оркестратор: быстрый токенизатор → выученные разборы → LLM-планировщик."""
-import json
 import time
 from typing import Optional
 
@@ -33,11 +32,12 @@ def get_actions(command: str) -> list[dict]:
         timeout=30,
     )
     print("LLM ответ:", answer)
-    if "```json" in answer:
-        answer = answer.split("```json")[1].split("```")[0]
-    elif "```" in answer:
-        answer = answer.split("```")[1].split("```")[0]
-    return json.loads(answer)
+    from core.jsonutil import loads_loose
+
+    data = loads_loose(answer)
+    if not isinstance(data, list):
+        raise ValueError("ИИ-агент вернул не массив")
+    return data
 
 
 def _execute_step(step: str, *, execute_simple_fn) -> str:
@@ -52,10 +52,10 @@ def _execute_step(step: str, *, execute_simple_fn) -> str:
 
 
 def orchestrate(command: str, *, execute_simple_fn, run_steps_fn) -> str:
-    from skills.calculator import is_calculator_command, try_calculator
     from desktop.screen import try_confirm_send
+    from skills.registry import fold_command
 
-    command = command.lower().strip()
+    command = fold_command(command)
     if not command:
         return "Пустая команда"
 
@@ -70,7 +70,11 @@ def orchestrate(command: str, *, execute_simple_fn, run_steps_fn) -> str:
         return confirm
 
     remembered = None
-    if command.startswith(("запомни", "забудь", "покажи паттерн", "покажи команд", "покажи память", "мои паттерн", "мои команд")):
+    if command.startswith((
+        "запомни", "забудь", "покажи паттерн", "покажи команд", "покажи память",
+        "мои паттерн", "мои команд", "мой промпт", "промпт про меня", "кто я",
+        "что ты знаешь про меня", "про меня",
+    )):
         from core.memory import parse_remember_command
         remembered = parse_remember_command(command)
     if remembered is not None:
@@ -78,26 +82,33 @@ def orchestrate(command: str, *, execute_simple_fn, run_steps_fn) -> str:
         add_dialog_history(command, remembered)
         return remembered
 
-    if is_calculator_command(command):
-        result = try_calculator(command)
-        if result:
-            set_last_action(command, result)
-            add_dialog_history(command, result)
-            return result
-
+    from brain.router import route as route_command
     from core.config import get
     import brain.composer as composer_brain
 
-    skip_fast = composer_brain._hard(command) and composer_brain.enabled()
-    if not skip_fast:
-        fast = _fast_path(command, execute_simple_fn=execute_simple_fn, run_steps_fn=run_steps_fn)
-        if fast is not None:
-            set_last_action(command, fast)
-            add_dialog_history(command, fast)
-            return fast
+    from desktop.selection import current as current_selection
+
+    selected = current_selection() is not None
+    try:
+        understood = None if selected else route_command(command)
+    except Exception:
+        understood = None
+    if understood is not None and understood.kind in (
+        "intent", "code", "patch", "fetch", "click",
+    ):
+        print(f"Понял фразу [{understood.kind}]: {understood.steps}")
+        if understood.kind == "intent":
+            result = run_steps_fn(understood.steps)
+        else:
+            result = execute_simple_fn(understood.steps[0])
+            if result is None:
+                result = _run(understood.steps, execute_simple_fn=execute_simple_fn, run_steps_fn=run_steps_fn)
+        set_last_action(command, result)
+        add_dialog_history(command, result)
+        return result
 
     if composer_brain.should_handle(command):
-        print("Сложная команда → Composer 2.5")
+        print("Команда → Composer 2.5")
         try:
             result = composer_brain.think(
                 command, execute_step=lambda s: _brain_step(s, execute_simple_fn=execute_simple_fn)
@@ -110,12 +121,14 @@ def orchestrate(command: str, *, execute_simple_fn, run_steps_fn) -> str:
             add_dialog_history(command, result)
             return result
         print("Composer пусто, локальный путь")
-        if skip_fast:
-            fast = _fast_path(command, execute_simple_fn=execute_simple_fn, run_steps_fn=run_steps_fn)
-            if fast is not None:
-                set_last_action(command, fast)
-                add_dialog_history(command, fast)
-                return fast
+
+    fast = None
+    if not selected:
+        fast = _fast_path(command, execute_simple_fn=execute_simple_fn, run_steps_fn=run_steps_fn)
+    if fast is not None:
+        set_last_action(command, fast)
+        add_dialog_history(command, fast)
+        return fast
 
     if get("brain.enabled", True):
         from brain.qwen import think
@@ -193,6 +206,10 @@ def _fast_path(command: str, *, execute_simple_fn, run_steps_fn) -> Optional[str
             from skills.homework import run_homework
 
             return run_homework(routed.steps[0])
+        if routed.kind in ("code", "patch", "fetch", "click"):
+            result = execute_simple_fn(routed.steps[0])
+            if result is not None:
+                return result
         result = _run(routed.steps, execute_simple_fn=execute_simple_fn, run_steps_fn=run_steps_fn)
         print(f"Быстрый маршрут: {time.perf_counter() - started:.2f} с")
         if not (routed.safe_fallback and _failed(result)):

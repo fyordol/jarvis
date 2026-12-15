@@ -43,8 +43,14 @@ If `need_screen` is true, Read `bus/screen.jpg`, then send the next inbox with c
 - `жди 0.4`
 - `клик 412 180` — coordinates from **the screenshot you just saw** (image pixels). Jarvis scales to the screen.
 - `двойной клик 412 180` / `правый клик 412 180`
+- `напиши скрипт primes.py решето до 50` — write → run → fix
+- `поправь файл greeter.py: hello → Hello, fyordol!` / `покажи diff greeter.py`
+- `скачай страницу https://example.com` — GET, текст, резюме (не Яндекс)
+- `кликни Learn more` — UI-дерево, иначе Tab+Enter / Ctrl+F, иначе `хз`
 
-Do not send vague `нажми на кнопку скачать`. If you cannot see the target, write `хз`.
+Named GUI clicks go through recovery first. Send `хз` only if that still misses.
+
+Do not send vague `нажми на кнопку скачать` as the first try — prefer `кликни …` so Jarvis can recover. If you cannot see the target after a miss, write `хз`.
 
 ## «хз»
 

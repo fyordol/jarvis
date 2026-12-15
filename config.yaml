@@ -30,7 +30,7 @@ composer:
   api_key: ""
   min_words: 8
   homework: false
-  every_command: false
+  every_command: true
 
 brain:
   enabled: true
@@ -44,6 +44,21 @@ brain:
   browser_search: true
   browser_wait_sec: 3
   headless_timeout_sec: 20
+
+code:
+  max_rounds: 3
+  timeout_sec: 60
+  scripts_dir: ""
+
+fetch:
+  max_chars: 12000
+  summary_chars: 800
+  timeout_sec: 15
+
+click:
+  recover: true
+  tab_limit: 16
+  find_enter: true
 
 search:
   llm_rewrite_over_words: 4

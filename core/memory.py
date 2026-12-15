@@ -390,7 +390,7 @@ def build_memory_hints(target: str) -> str:
         if p.get("click_hint"):
             parts.append(f"клик: {p['click_hint']}")
         if p.get("normalized_x") is not None and p.get("normalized_y") is not None:
-            parts.append(f"зона: x={p['normalized_x']}, y={p['normalized_y']}")
+            parts.append(f"зона: x={round(float(p['normalized_x']) * 1000)}, y={round(float(p['normalized_y']) * 1000)} (сетка 0..1000)")
         lines.append("- " + "; ".join(parts))
     return "\n".join(lines)
 
@@ -446,8 +446,61 @@ def _extract_hints_from_text(text: str) -> dict:
     return result
 
 
+def get_about_me() -> str:
+    return str(_load_data().get("about_me") or "").strip()
+
+
+def set_about_me(text: str) -> str:
+    data = _load_data()
+    data["about_me"] = (text or "").strip()
+    _save_data(data)
+    return "Запомнил промпт про тебя. Буду учитывать."
+
+
+def clear_about_me() -> str:
+    data = _load_data()
+    data["about_me"] = ""
+    _save_data(data)
+    return "Забыл промпт про тебя."
+
+
+def format_about_me() -> str:
+    text = get_about_me()
+    if not text:
+        return ""
+    return "Промпт пользователя про себя:\n" + text
+
+
 def parse_remember_command(command: str) -> Optional[str]:
     command = command.strip().lower()
+
+    if command in (
+        "забудь про меня", "забудь мой промпт", "удали промпт про меня",
+        "забудь промпт про меня",
+    ):
+        return clear_about_me()
+    if command in ("кто я", "что ты знаешь про меня", "покажи мой промпт", "покажи промпт про меня"):
+        text = get_about_me()
+        if not text:
+            return "Пока ничего. Скажи «запомни про меня …» или «мой промпт …»"
+        return "Промпт про тебя: " + text
+    if command.startswith("запомни про меня"):
+        rest = command[len("запомни про меня"):].lstrip(" :,.—")
+        if not rest:
+            return "Что запомнить про тебя?"
+        return set_about_me(rest)
+    if command.startswith("промпт про меня"):
+        rest = command[len("промпт про меня"):].lstrip(" :,.—")
+        if not rest:
+            text = get_about_me()
+            return "Промпт про тебя: " + text if text else "Пока пусто. Скажи «промпт про меня …»"
+        return set_about_me(rest)
+    if command.startswith("мой промпт"):
+        rest = command[len("мой промпт"):].lstrip(" :,.—")
+        if not rest:
+            text = get_about_me()
+            return "Промпт про тебя: " + text if text else "Пока пусто. Скажи «мой промпт …»"
+        return set_about_me(rest)
 
     if command in ("да", "верно", "правильно", "точно", "именно так"):
         return record_feedback(success=True)
@@ -672,6 +725,9 @@ def format_dialog_for_prompt(n: int = 5) -> str:
 
 def format_session_context(n: int = 8) -> str:
     parts = []
+    about = format_about_me()
+    if about:
+        parts.append(about)
     dialog = format_dialog_for_prompt(n)
     if dialog:
         parts.append(dialog)

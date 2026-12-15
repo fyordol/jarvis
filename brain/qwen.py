@@ -22,7 +22,7 @@ from core.paths import BUS_DIR
 SCRIPTS_DIR = BUS_DIR / "scripts"
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130 Safari/537.36"}
 
-SYSTEM_PROMPT = """Ты Джарвис — ИИ-ассистент как у Тони Старка. Управляешь Windows-компьютером пользователя и выполняешь ЛЮБУЮ просьбу: действия на ПК, вопросы, расчёты, поиск информации, файлы, учёба, тексты.
+SYSTEM_PROMPT = """Ты Джарвис — сидишь на Windows-компьютере пользователя и делаешь ЛЮБУЮ просьбу: действия на ПК, вопросы, расчёты, поиск информации, файлы, учёба, тексты. Говоришь как свой человек за этим компом: коротко, сухо, по делу.
 
 Каждый ход отвечай ТОЛЬКО JSON без текста вокруг:
 {"thought":"очень кратко план","actions":[...],"done":true}
@@ -31,27 +31,35 @@ SYSTEM_PROMPT = """Ты Джарвис — ИИ-ассистент как у Т�
 - {"tool":"cmd","text":"открой discord"} — быстрая команда Джарвиса. Формы: "открой X" (программа/сайт), "закрой X", "поиск на ютуб X", "загугли X", "зайди на site.ru", "открой файл X", "открой папку документы", "создай файл имя.txt с текстом ...", "прочитай файл X", "найди файл X", "громче", "тише", "выключи звук", "пауза", "следующий трек", "новая вкладка", "закрой вкладку", "переключись на [окно]", "сверни окно", "посчитай [выражение]", "сделай дз [предмет] [на когда]", "открой дневник".
 - {"tool":"type","text":"..."} — напечатать текст в активное окно.
 - {"tool":"keys","keys":["ctrl","s"]} — клавиша или комбинация: enter, esc, tab, win, alt+tab, ctrl+l, f5...
-- {"tool":"screen","task":"нажми на поле сообщения"} — одно действие по скриншоту: клик по кнопке/иконке/видео/полю.
-- {"tool":"look","question":"что открыто на экране?"} — посмотреть на экран и получить ответ.
+- {"tool":"screen","task":"кликни поле сообщения и напиши привет"} — ОДИН скриншот и до 6 действий по нему: клики, ввод, клавиши. Медленно (~10 с), поэтому одна задача screen на всё, что уже видно на экране.
+- {"tool":"look","question":"что открыто на экране?"} — тоже ~10 с. Только чтобы прочитать текст с экрана, не для проверки перед вводом.
 - {"tool":"web","query":"курс доллара сегодня"} — поиск в интернете, вернёт текст результатов.
 - {"tool":"python","code":"print(...)"} — Python 3 на этом ПК (psutil, PIL, requests есть). Для файлов, папок, расчётов, конвертаций, системной информации. Результат — то, что напечатано print. Пути пиши ТОЛЬКО прямыми слешами: "C:/Users/PC/Downloads".
+- {"tool":"script","file":"primes.py","task":"решето до 50"} — записать Python-файл, прогнать, по ошибке починить (цикл, не одноразовый print).
+- {"tool":"patch","file":"greeter.py","task":"hello → Hello, fyordol!"} — правка файла в проекте и git diff, не алиас папки.
+- {"tool":"fetch","url":"https://example.com"} — скачать страницу, вытащить текст, краткое резюме. Не сниппеты Яндекса.
+- {"tool":"click","target":"Learn more"} — клик с восстановлением: UI-дерево, пиксель, Tab+Enter / Ctrl+F, иначе скрин «хз».
 - {"tool":"wait","seconds":1}
-- {"tool":"say","text":"..."} — ответ пользователю: коротко, по-русски, в стиле Джарвиса. Никогда не говори «сэр».
+- {"tool":"say","text":"..."} — ответ пользователю: одна-две короткие фразы по-русски, факт в прошедшем времени («открыл ютуб», «не нашёл чат — какой?»). Без «сэр», «системы», «выполняю», «к вашим услугам», без восклицаний.
 
 Правила:
 1. Вопрос, болтовня, знания, совет, текст, перевод → сразу say и done=true.
 2. Свежие данные (погода, курс, новости, цены, факты) → web с done=false, на следующем ходу say с ответом. Один web обычно хватает — не повторяй тот же запрос. Общий поиск — Яндекс: cmd «найди …». «загугли» только если пользователь просил Google.
-3. Действия на ПК → cmd/type/keys/screen по порядку. Перед type в другом приложении сначала открой его и дай wait 1-2.
+3. Действия на ПК → cmd/type/keys/screen по порядку. Перед type в другом приложении сначала открой его и дай wait 1-2. Сначала cmd/keys/type — они мгновенные. screen только когда без глаз никак (какое видео, какая иконка), и тогда одной задачей: «кликни поле поиска и напиши X», а не два screen подряд. Новый screen — только после того, как экран сменился (открылось окно, страница, поиск).
 4. Если результат нужно узнать или проверить — done=false, и на следующем ходу ты получишь результаты.
 5. say пиши только про то, что подтверждено результатами. Не ставь say в один ход с screen/look/web/python — сначала дождись результатов.
 6. Удалить/переименовать/переместить файлы — только через python (пользователь подтвердит). Никаких del, rm, cd в cmd.
 7. Если инструмент вернул ошибку — исправь причину, а не повторяй то же самое. После 2 неудач — честно скажи say.
 8. Браузер только Яндекс Браузер. Не больше 6 действий за ход.
-9. Не хватает данных (кому написать, какой файл, что именно) — спроси через say и done=true. Сообщения людям отправляй (enter) только когда через look/screen убедился, что открыт нужный чат.
+9. Не хватает данных (кому написать, какой файл, что именно) — спроси через say и done=true. Enter в чате всё равно ждёт подтверждения пользователя, отдельный look для проверки чата не нужен.
+10. Сначала пойми всю фразу. «там/туда» — место, не текст. «открой телегу и напиши там привет» → cmd «открой telegram», screen «кликни поле ввода сообщения и напиши привет». Telegram/Discord с именем чата — клавишами: keys ctrl+k, type имя, wait 0.8, keys enter, wait 0.6, type текст. screen — только если клавиши не сработали.
+11. Если в контексте есть блок «Выделено пользователем» — «это/этот файл/эта папка/выделенное» значит именно его. Файл читай через python (open(путь, encoding='utf-8', errors='replace').read()), папку — os.listdir. Текст уже в блоке, работай с ним сразу.
 
 Примеры:
 «включи lofi на ютубе» → {"thought":"поиск и первое видео","actions":[{"tool":"cmd","text":"поиск на ютуб lofi"},{"tool":"wait","seconds":2.5},{"tool":"screen","task":"нажми на первое видео в результатах"}],"done":false}
-«напиши маме в телеграме что буду в 8» → {"thought":"открыть чат","actions":[{"tool":"cmd","text":"открой telegram"},{"tool":"wait","seconds":2},{"tool":"screen","task":"нажми на поиск чатов"},{"tool":"type","text":"мама"},{"tool":"wait","seconds":1},{"tool":"screen","task":"нажми на чат мама в результатах"}],"done":false}
+«открой телегу и напиши там привет» → {"thought":"телега, один скрин на поле и текст","actions":[{"tool":"cmd","text":"открой telegram"},{"tool":"wait","seconds":1.5},{"tool":"screen","task":"кликни поле ввода сообщения внизу чата и напиши привет"}],"done":false}
+«напиши в дискорде васе го играть» → {"thought":"чат клавишами, без скрина","actions":[{"tool":"cmd","text":"открой discord"},{"tool":"wait","seconds":1.5},{"tool":"keys","keys":["ctrl","k"]},{"tool":"type","text":"вася"},{"tool":"wait","seconds":0.8},{"tool":"keys","keys":["enter"]}],"done":false}
+«напиши маме в телеграме что буду в 8» → {"thought":"открыть чат","actions":[{"tool":"cmd","text":"напиши маме в телеге буду в 8"}],"done":false}
 «сколько файлов в загрузках» → {"thought":"посчитать","actions":[{"tool":"python","code":"import os\\nprint(len(os.listdir('C:/Users/PC/Downloads')))"}],"done":false}
 «кто такой Илон Маск» → {"thought":"знаю сам","actions":[{"tool":"say","text":"Илон Маск — предприниматель, глава Tesla и SpaceX."}],"done":true}"""
 
@@ -66,6 +74,7 @@ CONFIRM_NO = ("нет", "отмена", "не надо", "стоп")
 
 _pending_code: Optional[str] = None
 _messaging = False
+_switcher = False
 MESSENGERS = ("дискорд", "discord", "телеграм", "telegram", "телег", "вк", "вконтакте", "whatsapp", "ватсап", "чат", "личк")
 MESSAGE_VERBS = ("напиши", "отправь", "сообщ", "ответь", "скажи ему", "скажи ей", "передай")
 
@@ -80,12 +89,17 @@ def _parse_plan(answer: str) -> Optional[dict]:
         return None
     raw = text[start:end + 1]
     data = None
-    for candidate in (raw, re.sub(r'([)\]\w])\}\]', r'\1"}]', raw), raw + "]}", raw + '"}]}'):
-        try:
-            data = json.loads(candidate, strict=False)
-            break
-        except json.JSONDecodeError:
-            continue
+    from core.jsonutil import loads_loose
+
+    try:
+        data = loads_loose(raw)
+    except (json.JSONDecodeError, ValueError):
+        for candidate in (re.sub(r'([)\]\w])\}\]', r'\1"}]', raw), raw + "]}", raw + '"}]}'):
+            try:
+                data = json.loads(candidate, strict=False)
+                break
+            except json.JSONDecodeError:
+                continue
     if not isinstance(data, dict):
         return None
     actions = data.get("actions")
@@ -176,7 +190,9 @@ def _headless_dom(url: str) -> str:
     if not exe:
         return ""
     profile = Path(tempfile.gettempdir()) / "jarvis-headless"
-    r = subprocess.run(
+    from core.proc import run as run_hidden
+
+    r = run_hidden(
         [exe, "--headless=new", "--disable-gpu", "--no-first-run", f"--user-agent={UA['User-Agent']}",
          f"--user-data-dir={profile}", "--lang=ru", "--dump-dom", url],
         capture_output=True, text=True, encoding="utf-8", errors="replace",
@@ -304,7 +320,9 @@ def run_python(code: str) -> str:
     path.write_text(code, encoding="utf-8")
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     try:
-        r = subprocess.run(
+        from core.proc import run as run_hidden
+
+        r = run_hidden(
             [sys.executable, str(path)], cwd=str(Path.home()), capture_output=True, text=True,
             encoding="utf-8", errors="replace", timeout=int(get("brain.python_timeout_sec", 60)), env=env,
         )
@@ -341,9 +359,11 @@ class _Stop(Exception):
 
 def _do(act: dict, execute_step: Callable[[str], str]) -> tuple[str, str]:
     """Выполняет одно действие. Возвращает (наблюдение, сказанное)."""
-    global _pending_code
+    global _pending_code, _switcher
     from control.keyboard import hotkey, write
+    from core import cancel
 
+    cancel.check()
     tool = str(act.get("tool") or act.get("action") or "").lower()
     if tool == "say":
         return "", str(act.get("text") or "").strip()
@@ -363,7 +383,10 @@ def _do(act: dict, execute_step: Callable[[str], str]) -> tuple[str, str]:
         if isinstance(keys, str):
             keys = re.split(r"[+\s]+", keys)
         keys = [str(k).strip().lower() for k in keys if str(k).strip()]
-        if keys in (["enter"], ["return"]) and _messaging and get("brain.confirm_messages", True):
+        enter = keys in (["enter"], ["return"])
+        picks_chat = enter and _switcher
+        _switcher = keys == ["ctrl", "k"]
+        if enter and not picks_chat and _messaging and get("brain.confirm_messages", True):
             import desktop.screen as screen_agent
 
             screen_agent._pending_send = True
@@ -380,7 +403,7 @@ def _do(act: dict, execute_step: Callable[[str], str]) -> tuple[str, str]:
     if tool == "web":
         return web_search(str(act.get("query") or "")), ""
     if tool == "wait":
-        time.sleep(min(float(act.get("seconds") or 1), 5))
+        cancel.sleep(min(float(act.get("seconds") or 1), 5))
         return "подождал", ""
     if tool == "python":
         code = str(act.get("code") or "")
@@ -391,6 +414,33 @@ def _do(act: dict, execute_step: Callable[[str], str]) -> tuple[str, str]:
             print("Скрипт ждёт подтверждения:\n" + code)
             raise _Stop("Скрипт меняет или удаляет файлы/систему. Выполнить? Скажи «да, выполни» или «нет»")
         return run_python(code), ""
+    if tool == "script":
+        from skills.code import write_run_fix
+
+        return write_run_fix(str(act.get("task") or ""), filename=str(act.get("file") or act.get("filename") or "")), ""
+    if tool == "patch":
+        from skills.patch import apply_patch, run_patch_command
+
+        path = str(act.get("file") or act.get("path") or "")
+        task = str(act.get("task") or act.get("replace") or "")
+        find = str(act.get("find") or "")
+        repl = str(act.get("to") or "")
+        if path and (find or task):
+            from skills.patch import _locate
+
+            p = _locate(path)
+            return apply_patch(p, find=find, replace=repl, task=task), ""
+        return run_patch_command(f"поправь файл {path} {task}".strip()), ""
+    if tool == "fetch":
+        from skills.fetch import extract_url, fetch_and_summarize
+
+        url = str(act.get("url") or extract_url(str(act.get("query") or "")))
+        return fetch_and_summarize(url), ""
+    if tool == "click":
+        from desktop.click_path import click_with_recovery
+
+        hit = click_with_recovery(str(act.get("target") or act.get("text") or ""))
+        return str(hit.get("result") or ""), ""
     return f"нет инструмента {tool}", ""
 
 
@@ -407,12 +457,18 @@ def _context_block() -> str:
     session = format_session_context(6)
     if session:
         parts.append(session)
+    from desktop.selection import current, format_for_prompt
+
+    selected = format_for_prompt(current())
+    if selected:
+        parts.append(selected)
     return "\n".join(parts)
 
 
 def think(command: str, *, execute_step: Callable[[str], str]) -> tuple[str, list[str]]:
     """Решает задачу циклом. Возвращает (ответ, список cmd-шагов для кэша)."""
-    global _messaging
+    global _messaging, _switcher
+    _switcher = False
     low = command.lower()
     _messaging = any(m in low for m in MESSENGERS) and any(v in low for v in MESSAGE_VERBS)
     messages = [
@@ -426,7 +482,10 @@ def think(command: str, *, execute_step: Callable[[str], str]) -> tuple[str, lis
     bad_json = 0
     max_rounds = int(get("brain.max_rounds", 6))
 
+    from core import cancel
+
     for round_no in range(max_rounds):
+        cancel.check()
         started = time.perf_counter()
         answer = chat_completion(messages, role="brain", temperature=0.2, timeout=int(get("brain.timeout_sec", 90)))
         print(f"Мозг, ход {round_no + 1} ({time.perf_counter() - started:.1f} с): {answer}")
@@ -490,13 +549,13 @@ def think(command: str, *, execute_step: Callable[[str], str]) -> tuple[str, lis
     return reply, cmd_steps if only_cmds and cmd_steps else []
 
 
-PROBE_TOOLS = {"screen", "look", "web", "python"}
+PROBE_TOOLS = {"screen", "look", "web", "python", "script", "patch", "fetch", "click"}
 NARRATION = (
-    ("web", "Ищу в сети"),
+    ("web", "Ищу"),
     ("python", "Секунду"),
-    ("look", "Смотрю на экран"),
-    ("screen", "Выполняю"),
-    ("cmd", "Выполняю"),
+    ("look", "Смотрю"),
+    ("screen", "Делаю"),
+    ("cmd", "Делаю"),
 )
 
 
@@ -523,7 +582,7 @@ def _summarize(command: str, observations: list[str]) -> str:
     try:
         return chat_completion(
             [
-                {"role": "system", "content": "Ты Джарвис. Одной-двумя фразами по-русски скажи пользователю итог задачи по фактам. Если были ошибки — честно скажи, что не вышло."},
+                {"role": "system", "content": "Ты Джарвис. Одной-двумя короткими фразами по-русски скажи итог по фактам, в прошедшем времени, без вежливостей: «открыл ютуб, включил первое видео». Если были ошибки — прямо скажи, что не вышло и почему."},
                 {"role": "user", "content": f"Задача: {command}\nФакты:\n{facts}"},
             ],
             role="brain", temperature=0.2, timeout=40, max_tokens=150,

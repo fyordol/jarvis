@@ -233,7 +233,22 @@ def run_plan(steps: list[str], *, plan_id: str = "", goal: str = "") -> dict[str
         if not step:
             continue
         print(f"-> Шина: {step}")
-        if _is_need_screen(step) or _is_visual_guess(step):
+        if _is_need_screen(step):
+            need_screen = True
+            stopped = step
+            done.append({"step": step, "result": "нужен скрин"})
+            break
+        if _is_visual_guess(step):
+            from desktop.click_path import handle_click_command, is_click_command
+
+            if is_click_command(step):
+                result = handle_click_command(step)
+                done.append({"step": step, "result": result})
+                if "нужен скрин" in (result or "").lower() or _failed(result):
+                    need_screen = True
+                    stopped = step
+                    break
+                continue
             need_screen = True
             stopped = step
             done.append({"step": step, "result": "нужен скрин"})

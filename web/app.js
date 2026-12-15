@@ -14,12 +14,12 @@ let lastEvent = -1;
 
 const VOICE_LABELS = {
   off: "микрофон выключен",
-  armed: "зажми Esc и говори",
-  listening: "запись… отпусти Esc",
-  recognizing: "распознаю…",
-  working: "выполняю",
-  confirm: "нужно подтверждение",
-  error: "ошибка микрофона",
+  armed: "esc — говори",
+  listening: "слушаю, отпусти esc",
+  recognizing: "разбираю",
+  working: "делаю",
+  confirm: "подтверди",
+  error: "микрофон не работает",
 };
 
 function renderVoice(v) {
@@ -63,7 +63,7 @@ function setBusy(on) {
   input.disabled = !can;
   send.disabled = !can;
   pill.dataset.state = on ? "busy" : (ready ? "ready" : pill.dataset.state);
-  pill.textContent = on ? "работаю" : (ready ? "онлайн" : pill.textContent);
+  pill.textContent = on ? "делаю" : (ready ? "тут" : pill.textContent);
 }
 
 async function refreshStatus() {
@@ -86,22 +86,22 @@ async function refreshStatus() {
     }
     if (ready) {
       pill.dataset.state = "ready";
-      pill.textContent = "онлайн";
-      modelLine.textContent = data.model || "локальный ассистент";
+      pill.textContent = "тут";
+      modelLine.textContent = data.model || "";
       if (!busy) {
         input.disabled = false;
         send.disabled = false;
       }
     } else {
       pill.dataset.state = "boot";
-      pill.textContent = "модель";
-      modelLine.textContent = "загружаю нейросеть…";
+      pill.textContent = "гружу";
+      modelLine.textContent = "модель";
       input.disabled = true;
       send.disabled = true;
     }
   } catch {
     pill.dataset.state = "boot";
-    pill.textContent = "связь";
+    pill.textContent = "нет связи";
   }
 }
 
@@ -120,12 +120,12 @@ form.addEventListener("submit", async (e) => {
     });
     const data = await r.json();
     if (!r.ok || data.ok === false) {
-      addMsg("bot", data.error || "Не получилось выполнить команду");
+      addMsg("bot", data.error || "не вышло");
     } else {
-      addMsg("bot", data.result || "Готово");
+      addMsg("bot", data.result || "сделал");
     }
   } catch {
-    addMsg("bot", "Нет связи с Jarvis");
+    addMsg("bot", "нет связи с jarvis");
   } finally {
     setBusy(false);
     await refreshStatus();
@@ -140,7 +140,7 @@ document.getElementById("chips").addEventListener("click", (e) => {
   input.focus();
 });
 
-addMsg("sys", "Системы в сети. Пиши команду — я выполню её на компьютере.");
+addMsg("sys", "тут. пиши, что сделать.");
 refreshStatus();
 setInterval(refreshStatus, 1500);
 pollEvents();

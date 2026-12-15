@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#05070a">
+  <meta name="theme-color" content="#0c0c0d">
   <title>JARVIS</title>
   <link rel="icon" href="/jarvis.ico">
   <link rel="manifest" href="/manifest.webmanifest">
@@ -14,19 +14,17 @@
     <header class="top">
       <div class="brand">
         <svg class="mark" viewBox="0 0 64 64" aria-hidden="true">
-          <circle cx="32" cy="32" r="28" fill="none" stroke="currentColor" stroke-width="2.2"/>
-          <circle cx="32" cy="32" r="20" fill="none" stroke="currentColor" stroke-width="1" opacity=".45"/>
-          <text x="32" y="34" text-anchor="middle" dominant-baseline="central" font-size="30" font-family="Georgia, serif" font-weight="700">J</text>
+          <text x="32" y="30" text-anchor="middle" dominant-baseline="central" font-size="52" font-family="Segoe UI, sans-serif" font-weight="600" fill="currentColor">j</text>
         </svg>
         <div>
-          <div class="name">JARVIS</div>
-          <div class="sub" id="modelLine">локальный ассистент</div>
+          <div class="name">jarvis</div>
+          <div class="sub" id="modelLine"></div>
         </div>
       </div>
-      <div class="status" id="statusPill" data-state="boot">запуск</div>
+      <div class="status" id="statusPill" data-state="boot">гружу</div>
     </header>
 
-    <div class="voice" id="voiceLine" data-state="armed"><span class="dot"></span><span id="voiceText">зажми Esc и говори</span></div>
+    <div class="voice" id="voiceLine" data-state="armed"><span class="dot"></span><span id="voiceText">esc — говори</span></div>
 
     <main class="log" id="log"></main>
 
@@ -39,7 +37,7 @@
 
     <form class="composer" id="form">
       <input id="input" type="text" autocomplete="off" spellcheck="false"
-             placeholder="Команда…" maxlength="500" disabled>
+             placeholder="что сделать" maxlength="500" disabled>
       <button type="submit" id="send" disabled>→</button>
     </form>
   </div>

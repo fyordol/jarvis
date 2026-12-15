@@ -96,7 +96,9 @@ def open_url(url: str, new_tab: bool = True) -> None:
         if new_tab:
             args.append("--new-tab")
         args.append(url)
-        subprocess.Popen(args)
+        from core.proc import popen
+
+        popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return
     webbrowser.open(url)
 

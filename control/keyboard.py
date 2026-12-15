@@ -7,6 +7,7 @@ import pyautogui
 import pyperclip
 
 from control.mouse import enable_dpi_awareness
+from core.cancel import check
 
 enable_dpi_awareness()
 pyautogui.PAUSE = 0
@@ -73,6 +74,7 @@ def _restore_clipboard_later(old: str, delay: float = 1.0) -> None:
 def write(text: str):
     if not text:
         return
+    check()
 
     preview = text if len(text) <= 50 else text[:50] + "..."
     print(f"Вставка текста: {preview}")
@@ -242,12 +244,14 @@ def tap_escape() -> None:
 
 
 def press(key: str):
+    check()
     pyautogui.press(key)
 
 
 def hotkey(*keys):
     if not keys:
         return
+    check()
     if len(keys) == 1:
         pyautogui.press(keys[0])
         return

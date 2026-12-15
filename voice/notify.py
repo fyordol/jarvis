@@ -90,8 +90,10 @@ def _show(title: str, body: str) -> None:
 
 def _ps(script: str) -> bool:
     try:
-        r = subprocess.run(
-            ["powershell", "-NoProfile", "-STA", "-Command", script],
+        from core.proc import run as run_hidden
+
+        r = run_hidden(
+            ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-STA", "-Command", script],
             capture_output=True,
             text=True,
             timeout=12,

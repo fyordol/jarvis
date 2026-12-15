@@ -149,8 +149,10 @@ def _write_shortcut(lnk: Path) -> None:
         "$s.WindowStyle = 7\n"
         "$s.Save()\n"
     )
-    subprocess.run(
-        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps],
+    from core.proc import run as run_hidden
+
+    run_hidden(
+        ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-Command", ps],
         check=False,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -168,14 +170,31 @@ def drain_bus() -> None:
     global _busy
     if not INBOX.is_file():
         return
+    from core import cancel
+
     with _busy_lock:
         if _busy:
             return
         _busy = True
+        cancel.clear()
         try:
             process_inbox()
+        except cancel.Cancelled:
+            print("План из шины остановлен по «стоп»")
         finally:
             _busy = False
+
+
+def is_busy() -> bool:
+    return _busy
+
+
+def stop_current() -> None:
+    from core import cancel
+    from voice.tts import stop_speaking
+
+    cancel.request()
+    stop_speaking()
 
 
 def execute_locked(text: str) -> str:
@@ -186,10 +205,16 @@ def execute_locked(text: str) -> str:
         text = command or text
     if not text:
         return ""
+    from core import cancel
+
     with _busy_lock:
         _busy = True
+        cancel.clear()
         try:
             return execute(text)
+        except cancel.Cancelled:
+            print("Остановлено по «стоп»:", text)
+            return "остановил"
         finally:
             _busy = False
 
@@ -202,7 +227,12 @@ def _run_command(text: str) -> tuple[int, dict]:
     if not text:
         return 400, {"ok": False, "error": "Пустая команда"}
     if _busy:
-        return 409, {"ok": False, "error": "Уже выполняю другую команду"}
+        from core import cancel
+
+        if cancel.is_stop_phrase(text):
+            stop_current()
+            return 200, {"ok": True, "result": "останавливаю", "command": text}
+        return 409, {"ok": False, "error": "занят. скажи «стоп», чтобы прервать"}
     try:
         result = execute_locked(text)
         try:
@@ -286,8 +316,14 @@ class _Handler(BaseHTTPRequestHandler):
                     self._json(409, {"ok": False, "error": "Уже выполняю другую команду"})
                     return
                 _busy = True
+                from core import cancel
+
+                cancel.clear()
                 try:
                     payload = ingest(data)
+                except cancel.Cancelled:
+                    self._json(200, {"ok": False, "error": "остановлено по «стоп»"})
+                    return
                 except ValueError as exc:
                     self._json(400, {"ok": False, "error": str(exc)})
                     return

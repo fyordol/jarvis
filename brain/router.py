@@ -44,6 +44,7 @@ PHRASES: dict[str, tuple[str, ...]] = {
     "переключи раскладку": ("смени язык", "поменяй раскладку", "поменяй язык", "смени раскладку"),
     "выдели всё": ("выдели все", "выделить все", "выдели весь текст"),
     "энтер": ("нажми энтер", "нажми enter", "ентер", "enter"),
+    "отправь сообщение": ("отправь смс", "отправить сообщение", "отправь месседж"),
     "скопируй": ("скопировать", "копируй"),
     "вставь": ("вставить", "вставь текст"),
 }
@@ -63,13 +64,18 @@ OBJECT_WORDS = ("приложение", "программу", "программ�
 
 CANON_PREFIXES = (
     "открой ", "закрой ", "найди ", "поиск на ", "ищи на ", "загугли ", "зайди на ", "зайди в ",
+    "напиши в чат ", "напиши скрипт ", "напиши и запусти ", "напиши python ", "создай скрипт ",
+    "прогони скрипт ", "запусти скрипт ", "исправь скрипт ",
+    "поправь файл ", "патч файл ", "патч ", "замени в файле ", "покажи diff ", "покажи дифф ", "git diff ",
+    "скачай страницу ", "прочитай страницу ", "суммаризируй ", "что на странице ", "что на сайте ",
     "напиши ", "нажми ", "кликни ", "двойной клик", "правый клик", "прочитай ", "создай файл ",
     "допиши в файл ", "запиши в файл ", "переименуй файл ", "скопируй файл ", "перемести файл ",
     "удали файл ", "покажи папку ", "список файлов ", "выполни ", "посчитай ", "вычисли ",
     "сколько будет ", "переключись на ", "активируй ", "громче", "тише",
 )
 RISKY_FOR_CHAIN = ("напиши в ", "нажми на ", "кликни ", "выбери ")
-PRONOUNS = ("там", "туда", "его", "её", "ее", "это", "этот", "эту", "ему", "в нем", "на нем", "в нём", "на нём")
+PRONOUNS = ("там", "туда", "здесь", "тут", "сюда", "его", "её", "ее", "это", "этот", "эту", "ему", "в нем", "на нем", "в нём", "на нём")
+PLACE_WORDS = ("там", "туда", "здесь", "тут", "сюда")
 
 _SPLIT_RE = re.compile(
     r"(\s*,?\s*(?:и\s+|а\s+)?(?:потом|затем|после этого|далее)\s+|\s*,\s*|\s+и\s+)",
@@ -242,6 +248,26 @@ def _is_homework(cmd: str) -> bool:
         return False
 
 
+def _skill_kind(cmd: str) -> Optional[str]:
+    try:
+        from skills.code import is_code_command
+        from skills.fetch import is_fetch_command
+        from skills.patch import is_patch_command
+        from desktop.click_path import is_click_command
+
+        if is_code_command(cmd):
+            return "code"
+        if is_patch_command(cmd):
+            return "patch"
+        if is_fetch_command(cmd):
+            return "fetch"
+        if is_click_command(cmd):
+            return "click"
+    except Exception:
+        return None
+    return None
+
+
 def _route_one(cmd: str, *, in_chain: bool) -> Optional[str]:
     cmd = normalize(cmd)
     if not cmd:
@@ -296,12 +322,26 @@ def _split_parts(cmd: str) -> list[str]:
     return [p.strip() for p in parts if p.strip()]
 
 
+def _strip_place_write(step: str) -> str:
+    if not step.startswith("напиши "):
+        return step
+    rest = step[len("напиши "):].strip()
+    words = rest.split()
+    while words and words[0] in PLACE_WORDS:
+        words = words[1:]
+    if not words:
+        return step
+    return "напиши " + " ".join(words)
+
+
 def _bind_context(steps: list[str]) -> Optional[list[str]]:
     from skills.search import SEARCH_URLS
 
     out: list[str] = []
     last_site = ""
+    last_open = ""
     for step in steps:
+        step = _strip_place_write(step)
         padded = f" {step} "
         has_pronoun = any(f" {p} " in padded for p in PRONOUNS)
         if step.startswith("найди ") and last_site and (has_pronoun or len(out) > 0):
@@ -317,19 +357,32 @@ def _bind_context(steps: list[str]) -> Optional[list[str]]:
             return None
         if step.startswith("открой "):
             target = step[len("открой "):].strip()
+            last_open = target
             last_site = target if target in SEARCH_URLS else ""
+        if step.startswith("напиши ") and not step.startswith("напиши в чат "):
+            text = step[len("напиши "):].strip()
+            if last_open and any(m in last_open for m in ("telegram", "телег", "discord", "дискорд", "вк")):
+                out.append(f"напиши в чат {text}")
+                continue
         out.append(step)
     return out
 
 
 def route(command: str) -> Optional[Route]:
     """Маршрут без LLM или None, если нужна думалка."""
-    cmd = normalize(command)
+    from skills.registry import keep_case
+
+    raw = (command or "").strip()
+    cmd = raw if keep_case(raw) else normalize(command)
     if not cmd:
         return None
 
-    if _is_homework(cmd):
+    if _is_homework(cmd.lower() if keep_case(cmd) else cmd):
         return Route([cmd], "homework")
+
+    skill = _skill_kind(cmd.lower() if keep_case(cmd) else cmd)
+    if skill:
+        return Route([cmd], skill)
 
     try:
         from core.memory import resolve_stored_command
@@ -338,6 +391,15 @@ def route(command: str) -> Optional[Route]:
             return Route([cmd], "macro")
     except Exception:
         pass
+
+    try:
+        from brain.understand import understand
+
+        understood = understand(cmd)
+        if understood:
+            return Route(understood, "intent")
+    except Exception as exc:
+        print("Понимание фразы:", exc)
 
     parts = _split_parts(cmd)
     if len(parts) == 1:

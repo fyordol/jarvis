@@ -111,9 +111,10 @@ def is_complex_command(command: str) -> bool:
 
 
 def _step_delay(command: str):
+    from core import cancel
     from core.config import get
     if command.startswith(SLOW_COMMANDS):
-        time.sleep(float(get("timing.after_open", 0.8)))
+        cancel.sleep(float(get("timing.after_open", 0.8)))
 
 
 def _looks_like_screen_object(target: str) -> bool:
@@ -191,7 +192,9 @@ def execute_simple(
     command: str, *, skip_memory: bool = False, allow_vision: bool = True
 ) -> Optional[str]:
     """Выполняет одну простую команду. None — если не распознана."""
-    command = command.lower().strip()
+    from skills.registry import fold_command
+
+    command = fold_command(command)
 
     if not skip_memory:
         stored_steps = resolve_stored_command(command)
@@ -334,7 +337,7 @@ def execute_simple(
     for phrase, action in COMMANDS.items():
         if command.startswith(phrase):
             action()
-            return f"Выполняю {phrase}"
+            return f"сделал: {phrase}"
 
     return None
 
@@ -354,7 +357,7 @@ def execute_via_agent(command: str) -> str:
             elif action_type == "scroll":
                 scroll(act["amount"])
 
-        return "Выполнил через ИИ-агент"
+        return "сделал"
     except Exception as e:
         print("Ошибка ИИ-агента:", e)
         return "Команда не найдена"
@@ -363,8 +366,11 @@ def execute_via_agent(command: str) -> str:
 def _run_steps(steps: list[str]) -> str:
     from desktop.screen import needs_screen_agent, run_screen_agent
 
+    from core import cancel
+
     results = []
     for step in steps:
+        cancel.check()
         print(f"-> Шаг: {step}")
         if needs_screen_agent(step):
             result = run_screen_agent(step)
@@ -379,7 +385,9 @@ def _run_steps(steps: list[str]) -> str:
 
 def execute(command: str) -> str:
     from brain.orchestrator import orchestrate
-    command = command.lower().strip()
+    from skills.registry import fold_command
+
+    command = fold_command(command)
     print("Обработка команды:", command)
     result = orchestrate(command, execute_simple_fn=execute_simple, run_steps_fn=_run_steps)
     from voice.notify import maybe_confirm

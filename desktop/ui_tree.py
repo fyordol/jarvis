@@ -135,3 +135,44 @@ def find_ui_element(target: str) -> Optional[dict]:
     if best:
         print(f"UIA нашёл «{target}»: {best['reason']} at {best['coords']}")
     return best
+
+
+def _auto():
+    import uiautomation as auto
+
+    return auto
+
+
+def foreground_title() -> str:
+    if not get("vision.uia_enabled", True):
+        return ""
+    try:
+        auto = _auto()
+        auto.SetGlobalSearchTimeout(0.05)
+        root = auto.GetForegroundControl()
+        if root is None:
+            return ""
+        return str(getattr(root, "Name", "") or "")
+    except Exception:
+        return ""
+
+
+def focused_blob() -> str:
+    if not get("vision.uia_enabled", True):
+        return ""
+    try:
+        auto = _auto()
+        auto.SetGlobalSearchTimeout(0.05)
+        ctrl = auto.GetFocusedControl()
+        if ctrl is None:
+            return ""
+        return _control_blob(ctrl)
+    except Exception:
+        return ""
+
+
+def focused_matches(queries: list[str]) -> bool:
+    blob = focused_blob()
+    if not blob or not queries:
+        return False
+    return _score_text(blob, queries) >= 0.7

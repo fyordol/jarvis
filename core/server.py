@@ -90,7 +90,9 @@ def start_server():
     for flash in ((use_fa, False) if use_fa else (False,)):
         try:
             cmd = _build_server_cmd(llama_dir, flash_attn=flash)
-            popen_kwargs = {"cwd": llama_dir}
+            from core.proc import hidden_kwargs
+
+            popen_kwargs = hidden_kwargs({"cwd": llama_dir})
             if LLAMA_QUIET:
                 popen_kwargs["stdout"] = subprocess.DEVNULL
                 popen_kwargs["stderr"] = subprocess.DEVNULL

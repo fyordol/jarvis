@@ -1,14 +1,11 @@
 :root {
-  --bg: #05070a;
-  --panel: rgba(10, 16, 22, 0.92);
-  --line: rgba(212, 160, 23, 0.28);
-  --gold: #e2b53a;
-  --gold-dim: #a37b18;
-  --cyan: #6ee3f0;
-  --text: #eef3f6;
-  --muted: #7d8c97;
-  --danger: #ff6b6b;
-  --ok: #5ee0a0;
+  --bg: #0c0c0d;
+  --panel: #141415;
+  --line: #2a2a2a;
+  --text: #ececec;
+  --muted: #8a8a8a;
+  --danger: #e06c6c;
+  --ok: #9fd3a8;
 }
 
 * { box-sizing: border-box; }
@@ -20,13 +17,6 @@ html, body {
   color: var(--text);
   font: 15px/1.45 "Segoe UI Variable", "Segoe UI", sans-serif;
   overflow: hidden;
-}
-
-body {
-  background:
-    radial-gradient(1200px 500px at 50% -10%, rgba(226, 181, 58, 0.08), transparent 55%),
-    radial-gradient(700px 400px at 100% 100%, rgba(110, 227, 240, 0.05), transparent 50%),
-    var(--bg);
 }
 
 .hud {
@@ -48,44 +38,39 @@ body {
 
 .brand {
   display: flex;
-  gap: 12px;
+  gap: 10px;
   align-items: center;
 }
 
 .mark {
-  width: 44px;
-  height: 44px;
-  color: var(--gold);
-  filter: drop-shadow(0 0 10px rgba(226, 181, 58, 0.35));
-  animation: pulse 3.6s ease-in-out infinite;
+  width: 28px;
+  height: 28px;
+  color: var(--text);
 }
 
 .name {
-  font-size: 18px;
-  letter-spacing: 0.28em;
-  font-weight: 650;
+  font-size: 16px;
+  font-weight: 600;
 }
 
 .sub {
   color: var(--muted);
   font-size: 12px;
-  letter-spacing: 0.04em;
 }
 
+.sub:empty { display: none; }
+
 .status {
-  font-size: 11px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  padding: 6px 10px;
+  font-size: 12px;
+  padding: 4px 10px;
   border: 1px solid var(--line);
   border-radius: 999px;
   color: var(--muted);
 }
 
-.status[data-state="ready"] { color: var(--ok); border-color: rgba(94, 224, 160, 0.35); }
-.status[data-state="busy"] { color: var(--gold); border-color: var(--line); }
-.status[data-state="error"] { color: var(--danger); border-color: rgba(255, 107, 107, 0.4); }
-.status[data-state="boot"] { color: var(--cyan); }
+.status[data-state="ready"] { color: var(--ok); }
+.status[data-state="busy"] { color: var(--text); }
+.status[data-state="error"] { color: var(--danger); }
 
 .voice {
   display: flex;
@@ -98,26 +83,26 @@ body {
 }
 
 .voice .dot {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
-  background: var(--muted);
+  background: var(--line);
   flex: none;
 }
 
-.voice[data-state="armed"] .dot { background: var(--cyan); }
-.voice[data-state="listening"] .dot { background: var(--ok); animation: pulse 1.4s ease-in-out infinite; }
+.voice[data-state="armed"] .dot { background: var(--muted); }
+.voice[data-state="listening"] .dot { background: var(--ok); animation: blink 1.2s ease-in-out infinite; }
 .voice[data-state="recognizing"] .dot,
-.voice[data-state="working"] .dot { background: var(--gold); }
-.voice[data-state="confirm"] .dot { background: var(--gold); animation: pulse 0.8s ease-in-out infinite; }
-.voice[data-state="confirm"] { color: var(--gold); }
+.voice[data-state="working"] .dot { background: var(--text); }
+.voice[data-state="confirm"] .dot { background: var(--text); animation: blink 0.8s ease-in-out infinite; }
+.voice[data-state="confirm"] { color: var(--text); }
 .voice[data-state="error"] .dot { background: var(--danger); }
 .voice[data-state="error"] { color: var(--danger); }
-.voice[data-state="ignored"] .dot { background: var(--cyan); }
+.voice[data-state="ignored"] .dot { background: var(--muted); }
 
 .msg.you.voiced::before {
   content: "голос · ";
-  color: var(--gold-dim);
+  color: var(--muted);
   font-size: 12px;
 }
 
@@ -127,40 +112,38 @@ body {
   padding: 16px 2px 8px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .msg {
   max-width: 92%;
-  padding: 10px 12px;
-  border-radius: 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
   white-space: pre-wrap;
   word-break: break-word;
 }
 
 .msg.sys {
-  align-self: center;
+  align-self: flex-start;
   color: var(--muted);
-  font-size: 12px;
-  border: 0;
-  padding: 4px 0;
+  font-size: 13px;
+  padding: 2px 0;
 }
 
 .msg.you {
   align-self: flex-end;
-  background: rgba(226, 181, 58, 0.12);
+  background: var(--panel);
   border: 1px solid var(--line);
 }
 
 .msg.bot {
   align-self: flex-start;
-  background: rgba(110, 227, 240, 0.06);
-  border: 1px solid rgba(110, 227, 240, 0.18);
+  padding-left: 0;
 }
 
 .chips {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
   padding: 8px 0 12px;
 }
@@ -168,17 +151,16 @@ body {
 .chips button {
   background: transparent;
   color: var(--muted);
-  border: 1px solid rgba(125, 140, 151, 0.3);
+  border: 1px solid var(--line);
   border-radius: 999px;
-  padding: 6px 10px;
+  padding: 5px 10px;
   cursor: pointer;
   font: inherit;
   font-size: 12px;
 }
 
 .chips button:hover {
-  color: var(--gold);
-  border-color: var(--line);
+  color: var(--text);
 }
 
 .composer {
@@ -192,40 +174,39 @@ body {
   background: var(--panel);
   color: var(--text);
   border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 12px 14px;
+  border-radius: 10px;
+  padding: 11px 14px;
   font: inherit;
   outline: none;
 }
 
 .composer input:focus {
-  border-color: var(--gold);
-  box-shadow: 0 0 0 3px rgba(226, 181, 58, 0.12);
+  border-color: var(--muted);
 }
 
 .composer input:disabled {
-  opacity: 0.55;
+  opacity: 0.5;
 }
 
 .composer button {
-  width: 46px;
-  border: 0;
-  border-radius: 12px;
-  background: linear-gradient(180deg, var(--gold), var(--gold-dim));
-  color: #1a1406;
-  font-size: 18px;
+  width: 44px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--text);
+  color: var(--bg);
+  font-size: 17px;
   cursor: pointer;
 }
 
 .composer button:disabled {
-  opacity: 0.35;
+  opacity: 0.3;
   cursor: default;
 }
 
-@keyframes pulse {
-  0%, 100% { opacity: 0.82; }
+@keyframes blink {
+  0%, 100% { opacity: 0.4; }
   50% { opacity: 1; }
 }
 
-.log::-webkit-scrollbar { width: 8px; }
-.log::-webkit-scrollbar-thumb { background: rgba(226, 181, 58, 0.25); border-radius: 8px; }
+.log::-webkit-scrollbar { width: 6px; }
+.log::-webkit-scrollbar-thumb { background: var(--line); border-radius: 6px; }
