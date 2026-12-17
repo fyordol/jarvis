@@ -47,6 +47,8 @@ If `need_screen` is true, Read `bus/screen.jpg`, then send the next inbox with c
 - `поправь файл greeter.py: hello → Hello, fyordol!` / `покажи diff greeter.py`
 - `скачай страницу https://example.com` — GET, текст, резюме (не Яндекс)
 - `кликни Learn more` — UI-дерево, иначе Tab+Enter / Ctrl+F, иначе `хз`
+- `что я скачал` / `новые загрузки` — свежие файлы из Загрузок
+- `найди файл билеты` — имя по профилю, не только 4 папки; `найди в файлах …` — ещё текст txt/PDF
 
 Named GUI clicks go through recovery first. Send `хз` only if that still misses.
 

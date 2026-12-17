@@ -1,6 +1,7 @@
 """Работа с файлами — только в разрешённых папках."""
 import os
 import shutil
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -31,6 +32,21 @@ FOLDER_ALIASES = {
 MAX_READ_LINES = 50
 MAX_READ_CHARS = 4000
 _pending_delete: Optional[Path] = None
+
+SKIP_DIR_NAMES = {
+    "windows", "program files", "program files (x86)", "programdata",
+    "appdata", "application data", "local settings",
+    "node_modules", ".git", "__pycache__", "venv", ".venv", "env",
+    "$recycle.bin", "system volume information", ".chrome-app",
+    "intel", "amd", "nvidia", "temp", "cache", ".cache", "msocache",
+}
+CHEAP_TEXT_EXTS = {
+    ".txt", ".md", ".csv", ".json", ".log", ".py", ".xml", ".html", ".htm",
+    ".ini", ".yaml", ".yml", ".rtf", ".cfg", ".toml", ".css", ".js", ".ts",
+}
+FIND_NAME_PREFIXES = ("найди файл ", "где файл ", "поищи файл ", "найди файлы ")
+FIND_TEXT_PREFIXES = ("найди в файлах ", "найди текст ", "поищи в файлах ", "найди по тексту ")
+INCOMPLETE_EXTS = {".crdownload", ".tmp", ".part", ".download"}
 
 
 def _sorted_aliases():
@@ -103,29 +119,193 @@ def cmd_read_file(command: str) -> Optional[str]:
             return f"Прочитал {path.name} ({len(lines)} строк)"
 
 
-def cmd_find_file(command: str) -> Optional[str]:
-    for prefix in ("найди файл ", "где файл "):
-        if not command.startswith(prefix):
+def _search_limit() -> int:
+    from core.config import get
+
+    return max(20, int(get("files.search_max", 40)))
+
+
+def _search_budget() -> float:
+    from core.config import get
+
+    return max(1.0, float(get("files.search_budget_sec", 3.5)))
+
+
+def _skip_dir(name: str) -> bool:
+    n = name.lower()
+    if n in SKIP_DIR_NAMES:
+        return True
+    if n.startswith(".") and n not in {".cursor"}:
+        return True
+    return False
+
+
+def _search_roots() -> list[Path]:
+    home = Path.home()
+    ordered = [
+        home / "Desktop",
+        home / "Documents",
+        home / "Downloads",
+        home / "Videos",
+        home / "Music",
+        home / "Pictures",
+        JARVIS_DIR,
+        home,
+    ]
+    seen: set[str] = set()
+    out: list[Path] = []
+    for root in ordered:
+        try:
+            key = str(root.resolve()).lower()
+        except OSError:
             continue
-        query = command[len(prefix):].strip()
-        if not query:
-            return "Какой файл искать?"
-        found = []
-        for root in ALLOWED_ROOTS:
-            if not root.exists():
-                continue
-            for path in root.rglob("*"):
-                if path.is_file() and query.lower() in path.name.lower():
-                    found.append(path)
-                    if len(found) >= 10:
-                        break
-            if len(found) >= 10:
+        if key in seen or not root.is_dir():
+            continue
+        seen.add(key)
+        out.append(root)
+    return out
+
+
+def _cheap_text(path: Path, limit: int = 8000) -> str:
+    try:
+        if path.stat().st_size > 1_500_000:
+            return ""
+        return path.read_text(encoding="utf-8", errors="ignore")[:limit]
+    except OSError:
+        return ""
+
+
+def _pdf_text(path: Path) -> tuple[str, str]:
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        return "", "пропустил PDF (нет pypdf)"
+    try:
+        if path.stat().st_size > 8_000_000:
+            return "", "пропустил большой PDF"
+        reader = PdfReader(str(path))
+        parts = []
+        for page in reader.pages[:4]:
+            parts.append(page.extract_text() or "")
+        return "\n".join(parts)[:8000], ""
+    except Exception:
+        return "", "не прочитал PDF"
+
+
+def search_files(query: str, *, content: bool = False) -> tuple[list[Path], list[str], bool]:
+    """Имя по профилю пользователя. Текст — только дешёвые файлы и PDF, с бюджетом."""
+    q = (query or "").strip().lower()
+    if not q:
+        return [], [], False
+    limit = _search_limit()
+    deadline = time.time() + _search_budget()
+    name_hits: list[Path] = []
+    text_hits: list[Path] = []
+    notes: list[str] = []
+    seen: set[str] = set()
+    timed_out = False
+    walked = 0
+
+    for root in _search_roots():
+        if time.time() > deadline or len(name_hits) + len(text_hits) >= limit:
+            timed_out = time.time() > deadline
+            break
+        base_depth = len(root.parts)
+        skip_children = set()
+        if root == Path.home():
+            skip_children = {
+                "desktop", "documents", "downloads", "videos", "music", "pictures",
+            }
+        for dirpath, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
+            if time.time() > deadline:
+                timed_out = True
                 break
-        if not found:
-            return f"Файл «{query}» не найден"
-        for p in found:
-            print(f"  {p}")
-        return f"Нашёл {len(found)} файл(ов)"
+            dirnames[:] = [
+                d for d in dirnames
+                if not _skip_dir(d) and d.lower() not in skip_children
+            ]
+            if len(Path(dirpath).parts) - base_depth >= 8:
+                dirnames[:] = []
+            for name in filenames:
+                walked += 1
+                if walked > 14_000 or time.time() > deadline:
+                    timed_out = True
+                    break
+                path = Path(dirpath) / name
+                if path.suffix.lower() in INCOMPLETE_EXTS:
+                    continue
+                try:
+                    key = str(path.resolve()).lower()
+                except OSError:
+                    continue
+                if key in seen:
+                    continue
+                seen.add(key)
+                if q in name.lower():
+                    name_hits.append(path)
+                    if name.lower() == q and not content:
+                        return name_hits[:limit], notes, False
+                    if len(name_hits) + len(text_hits) >= limit:
+                        break
+                    continue
+                if not content:
+                    continue
+                ext = path.suffix.lower()
+                blob = ""
+                if ext in CHEAP_TEXT_EXTS:
+                    blob = _cheap_text(path)
+                elif ext == ".pdf":
+                    blob, note = _pdf_text(path)
+                    if note and note not in notes:
+                        notes.append(note)
+                if blob and q in blob.lower():
+                    text_hits.append(path)
+                    if len(name_hits) + len(text_hits) >= limit:
+                        break
+            if timed_out or len(name_hits) + len(text_hits) >= limit:
+                break
+
+    hits = name_hits + [p for p in text_hits if p not in name_hits]
+    return hits[:limit], notes, timed_out
+
+
+def is_find_file_command(command: str) -> bool:
+    low = (command or "").strip().lower()
+    return any(low.startswith(p) for p in (*FIND_NAME_PREFIXES, *FIND_TEXT_PREFIXES))
+
+
+def cmd_find_file(command: str) -> Optional[str]:
+    low = command.strip().lower()
+    content = False
+    query = ""
+    for prefix in FIND_TEXT_PREFIXES:
+        if low.startswith(prefix):
+            query = command[len(prefix):].strip()
+            content = True
+            break
+    if not query:
+        for prefix in FIND_NAME_PREFIXES:
+            if low.startswith(prefix):
+                query = command[len(prefix):].strip()
+                break
+    if not query and not any(low.startswith(p) for p in (*FIND_NAME_PREFIXES, *FIND_TEXT_PREFIXES)):
+        return None
+    if not query:
+        return "Какой файл искать?"
+    hits, notes, timed_out = search_files(query, content=content)
+    if not hits and not content:
+        hits, notes, timed_out = search_files(query, content=True)
+        content = True
+    if not hits:
+        extra = (" " + "; ".join(notes)) if notes else ""
+        more = " Обход оборвал по времени." if timed_out else ""
+        return f"Файл «{query}» не найден.{extra}{more}".strip()
+    for p in hits:
+        print(f"  {p}")
+    kind = "по имени и тексту" if content else "по имени"
+    extra = (" " + "; ".join(notes)) if notes else ""
+    more = " (обход не весь, лимит времени)" if timed_out else ""
+    return f"Нашёл {len(hits)} файл(ов) {kind}:{more}\n" + "\n".join(str(p) for p in hits) + extra
 
 
 def cmd_open_file(command: str) -> Optional[str]:

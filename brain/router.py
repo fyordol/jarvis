@@ -70,7 +70,9 @@ CANON_PREFIXES = (
     "скачай страницу ", "прочитай страницу ", "суммаризируй ", "что на странице ", "что на сайте ",
     "напиши ", "нажми ", "кликни ", "двойной клик", "правый клик", "прочитай ", "создай файл ",
     "допиши в файл ", "запиши в файл ", "переименуй файл ", "скопируй файл ", "перемести файл ",
-    "удали файл ", "покажи папку ", "список файлов ", "выполни ", "посчитай ", "вычисли ",
+    "удали файл ", "покажи папку ", "список файлов ", "найди файл ", "где файл ", "найди в файлах ",
+    "что я скачал", "новые загрузки", "последние загрузки",
+    "выполни ", "посчитай ", "вычисли ",
     "сколько будет ", "переключись на ", "активируй ", "громче", "тише",
 )
 RISKY_FOR_CHAIN = ("напиши в ", "нажми на ", "кликни ", "выбери ")
@@ -251,7 +253,9 @@ def _is_homework(cmd: str) -> bool:
 def _skill_kind(cmd: str) -> Optional[str]:
     try:
         from skills.code import is_code_command
+        from skills.downloads import is_downloads_command
         from skills.fetch import is_fetch_command
+        from skills.files import is_find_file_command
         from skills.patch import is_patch_command
         from desktop.click_path import is_click_command
 
@@ -263,6 +267,10 @@ def _skill_kind(cmd: str) -> Optional[str]:
             return "fetch"
         if is_click_command(cmd):
             return "click"
+        if is_downloads_command(cmd):
+            return "downloads"
+        if is_find_file_command(cmd):
+            return "filesearch"
     except Exception:
         return None
     return None

@@ -151,6 +151,14 @@ files:
     - documents
     - downloads
     - jarvis
+  search_max: 40
+  search_budget_sec: 3.5
+
+downloads:
+  watch: true
+  poll_sec: 2
+  remember: 80
+  folder: ""
 
 terminal:
   enabled: true

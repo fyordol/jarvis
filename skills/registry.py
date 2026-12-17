@@ -27,6 +27,7 @@ def fold_command(command: str) -> str:
 def run_skill_chain(command: str, _execute_simple: Callable) -> Optional[str]:
     from skills.calculator import try_calculator
     from skills.code import try_code_command
+    from skills.downloads import try_downloads_command
     from skills.fetch import try_fetch_command
     from skills.files import try_files_command
     from skills.homework import try_homework
@@ -47,6 +48,7 @@ def run_skill_chain(command: str, _execute_simple: Callable) -> Optional[str]:
         try_patch_command,
         try_fetch_command,
         try_click_command,
+        try_downloads_command,
         parse_remember_command,
         try_calculator,
         try_media_command,

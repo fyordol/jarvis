@@ -366,6 +366,12 @@ def start_ui_server() -> str:
     thread = threading.Thread(target=_httpd.serve_forever, daemon=True)
     thread.start()
     start_bus_watcher(drain_bus)
+    try:
+        from skills.downloads import start_downloads_watcher
+
+        start_downloads_watcher()
+    except Exception as exc:
+        print("Загрузки:", exc)
     return f"http://{host}:{port}/"
 
 
