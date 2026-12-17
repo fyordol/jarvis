@@ -228,11 +228,21 @@ def run_plan(steps: list[str], *, plan_id: str = "", goal: str = "") -> dict[str
     need_screen = False
     stopped = ""
 
+    try:
+        from ui.stage import infer, log_step, set_stage
+    except Exception:
+        infer = lambda _s: "think"
+        log_step = lambda *_a, **_k: None
+        set_stage = lambda *_a, **_k: None
+    n = max(1, len([s for s in steps if str(s).strip()]))
+    i = 0
     for step in steps:
         step = step.strip()
         if not step:
             continue
         print(f"-> Шина: {step}")
+        set_stage(infer(step), step, done=i, total=n, step=step)
+        i += 1
         if _is_need_screen(step):
             need_screen = True
             stopped = step

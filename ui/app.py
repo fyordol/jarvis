@@ -39,6 +39,15 @@ def set_model_ready(ok: bool, error: str = "") -> None:
     global _model_ready, _model_error
     _model_ready = bool(ok)
     _model_error = error if not ok else ""
+    try:
+        from ui.stage import set_stage
+
+        if ok:
+            set_stage("idle", "")
+        else:
+            set_stage("boot", error or "модель")
+    except Exception:
+        pass
 
 
 def push_event(role: str, text: str) -> None:
@@ -55,6 +64,12 @@ def push_event(role: str, text: str) -> None:
 def set_voice_state(state: str, text: str = "") -> None:
     _voice["state"] = state
     _voice["text"] = text
+    try:
+        from ui.stage import from_voice
+
+        from_voice(state, text)
+    except Exception:
+        pass
 
 
 def _events_since(since: int) -> list[dict]:
@@ -178,11 +193,20 @@ def drain_bus() -> None:
         _busy = True
         cancel.clear()
         try:
+            from ui.stage import set_stage
+
+            set_stage("think", "план", progress=-1)
             process_inbox()
         except cancel.Cancelled:
             print("План из шины остановлен по «стоп»")
         finally:
             _busy = False
+            try:
+                from ui.stage import set_stage
+
+                set_stage("idle", "")
+            except Exception:
+                pass
 
 
 def is_busy() -> bool:
@@ -211,10 +235,23 @@ def execute_locked(text: str) -> str:
         _busy = True
         cancel.clear()
         try:
-            return execute(text)
+            from ui.stage import begin_command, end_command
+
+            begin_command(text)
+            result = execute(text)
+            end_command(result)
+            return result
         except cancel.Cancelled:
             print("Остановлено по «стоп»:", text)
+            from ui.stage import end_command
+
+            end_command("остановил")
             return "остановил"
+        except Exception:
+            from ui.stage import end_command
+
+            end_command("не вышло")
+            raise
         finally:
             _busy = False
 
@@ -263,6 +300,8 @@ class _Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         if parsed.path == "/api/status":
+            from ui.stage import snapshot as stage_snapshot
+
             self._json(200, {
                 "ok": True,
                 "model_ready": _model_ready,
@@ -271,6 +310,7 @@ class _Handler(BaseHTTPRequestHandler):
                 "bus": INBOX.is_file() or RESULT.is_file(),
                 "model": str(get("llama.model", "")).replace(".gguf", ""),
                 "voice": _voice,
+                "stage": stage_snapshot(),
             })
             return
         if parsed.path == "/api/events":
@@ -278,7 +318,16 @@ class _Handler(BaseHTTPRequestHandler):
                 since = int(parse_qs(parsed.query).get("since", ["0"])[0])
             except ValueError:
                 since = 0
-            self._json(200, {"ok": True, "events": _events_since(since), "voice": _voice, "last": _event_seq})
+            from ui.stage import snapshot as stage_snapshot
+
+            self._json(200, {
+                "ok": True,
+                "events": _events_since(since),
+                "voice": _voice,
+                "last": _event_seq,
+                "stage": stage_snapshot(),
+                "busy": _busy,
+            })
             return
         if parsed.path == "/api/bus":
             if not RESULT.is_file():

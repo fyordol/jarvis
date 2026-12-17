@@ -332,6 +332,12 @@ def think(command: str, execute_step: Callable[[str], str]) -> str:
         from ui.app import set_voice_state
 
         set_voice_state("working", "думаю")
+        try:
+            from ui.stage import set_stage
+
+            set_stage("think", "думаю", progress=-1)
+        except Exception:
+            pass
     except Exception:
         pass
     from core import cancel

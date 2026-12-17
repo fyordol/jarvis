@@ -11,7 +11,7 @@ if str(ROOT) not in sys.path:
 
 from brain.router import route
 from skills.downloads import is_downloads_command, poll_once, snapshot
-from skills.files import is_find_file_command, search_files
+from skills.files import is_find_file_command, name_variants, search_files
 from skills.files import _is_allowed
 
 
@@ -58,6 +58,22 @@ class FileSearchTests(unittest.TestCase):
         try:
             self.assertFalse(_is_allowed(path))
             hits, _notes, _to = search_files(name, content=False)
+            self.assertTrue(any(p.resolve() == path.resolve() for p in hits), hits)
+        finally:
+            path.unlink(missing_ok=True)
+
+    def test_name_variants_tickets(self):
+        vars_ = set(name_variants("билеты"))
+        for word in ("билет", "ticket", "tickets", "exam", "bilety", "задания", "вариант"):
+            self.assertIn(word, vars_, vars_)
+
+    def test_synonym_filename_not_exact_query(self):
+        name = f"jarvis_syn_ticket_{uuid.uuid4().hex[:8]}.txt"
+        path = Path.home() / "Downloads" / name
+        path.write_text("not the query", encoding="utf-8")
+        try:
+            self.assertNotIn("билет", name.lower())
+            hits, _notes, _to = search_files("билеты", content=False)
             self.assertTrue(any(p.resolve() == path.resolve() for p in hits), hits)
         finally:
             path.unlink(missing_ok=True)

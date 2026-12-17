@@ -4,6 +4,11 @@ const input = document.getElementById("input");
 const send = document.getElementById("send");
 const pill = document.getElementById("statusPill");
 const modelLine = document.getElementById("modelLine");
+const mission = document.getElementById("mission");
+const stageLabel = document.getElementById("stageLabel");
+const stageDetail = document.getElementById("stageDetail");
+const railFill = document.getElementById("railFill");
+const tape = document.getElementById("tape");
 
 let ready = false;
 let busy = false;
@@ -33,6 +38,35 @@ function renderVoice(v) {
   voiceText.textContent = v.text ? `${label}: ${v.text}` : label;
 }
 
+function renderStage(s) {
+  if (!s) return;
+  const id = s.id || "idle";
+  mission.dataset.stage = id;
+  document.body.dataset.stage = id;
+  stageLabel.textContent = s.label || id;
+  stageDetail.textContent = s.detail || "";
+  const live = id !== "idle" && id !== "boot" && (s.progress == null || s.progress < 0);
+  mission.classList.toggle("live", live);
+  if (s.progress == null || s.progress < 0) {
+    railFill.style.width = live ? "42%" : (id === "boot" ? "18%" : "0%");
+  } else {
+    railFill.style.width = Math.max(0, Math.min(100, s.progress)) + "%";
+  }
+  const lines = Array.isArray(s.log) ? s.log.slice(-8) : [];
+  tape.replaceChildren(...lines.map((item) => {
+    const li = document.createElement("li");
+    const t = document.createElement("time");
+    t.textContent = item.t || "";
+    li.appendChild(t);
+    li.appendChild(document.createTextNode(item.text || ""));
+    return li;
+  }));
+  if (busy || (id !== "idle" && id !== "boot")) {
+    pill.dataset.state = "busy";
+    pill.textContent = s.label || "делаю";
+  }
+}
+
 async function pollEvents() {
   try {
     const r = await fetch(`/api/events?since=${Math.max(lastEvent, 0)}`);
@@ -46,6 +80,7 @@ async function pollEvents() {
       }
     }
     renderVoice(data.voice);
+    renderStage(data.stage);
   } catch {}
 }
 
@@ -62,14 +97,22 @@ function setBusy(on) {
   const can = ready && !busy;
   input.disabled = !can;
   send.disabled = !can;
-  pill.dataset.state = on ? "busy" : (ready ? "ready" : pill.dataset.state);
-  pill.textContent = on ? "делаю" : (ready ? "тут" : pill.textContent);
+  if (on) {
+    pill.dataset.state = "busy";
+    if (!mission.dataset.stage || mission.dataset.stage === "idle") {
+      pill.textContent = "делаю";
+    }
+  } else if (ready) {
+    pill.dataset.state = "ready";
+    pill.textContent = "тут";
+  }
 }
 
 async function refreshStatus() {
   try {
     const r = await fetch("/api/status");
     const data = await r.json();
+    renderStage(data.stage);
     if (data.model_error) {
       ready = false;
       pill.dataset.state = "error";
@@ -82,16 +125,17 @@ async function refreshStatus() {
     ready = Boolean(data.model_ready);
     if (data.busy) {
       setBusy(true);
+      if (data.model) modelLine.textContent = data.model;
       return;
     }
     if (ready) {
-      pill.dataset.state = "ready";
-      pill.textContent = "тут";
-      modelLine.textContent = data.model || "";
       if (!busy) {
+        pill.dataset.state = "ready";
+        pill.textContent = "тут";
         input.disabled = false;
         send.disabled = false;
       }
+      modelLine.textContent = data.model || "";
     } else {
       pill.dataset.state = "boot";
       pill.textContent = "гружу";
@@ -142,6 +186,6 @@ document.getElementById("chips").addEventListener("click", (e) => {
 
 addMsg("sys", "тут. пиши, что сделать.");
 refreshStatus();
-setInterval(refreshStatus, 1500);
+setInterval(refreshStatus, 1200);
 pollEvents();
-setInterval(pollEvents, 700);
+setInterval(pollEvents, 400);

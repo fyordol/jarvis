@@ -369,9 +369,17 @@ def _run_steps(steps: list[str]) -> str:
     from core import cancel
 
     results = []
-    for step in steps:
+    try:
+        from ui.stage import infer, log_step, set_stage
+    except Exception:
+        infer = lambda _s: "think"
+        log_step = lambda *_a, **_k: None
+        set_stage = lambda *_a, **_k: None
+    n = len(steps)
+    for i, step in enumerate(steps):
         cancel.check()
         print(f"-> Шаг: {step}")
+        set_stage(infer(step), step, done=i, total=n, step=step)
         if needs_screen_agent(step):
             result = run_screen_agent(step)
         else:

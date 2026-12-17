@@ -132,12 +132,19 @@ def click_with_recovery(target: str) -> dict:
         return {"ok": False, "need_screen": True, "method": "", "result": "что кликнуть?"}
 
     from desktop.ui_tree import find_ui_element
+    try:
+        from ui.stage import log_step, set_stage
+
+        set_stage("click", target, progress=-1, step=f"клик «{target}»")
+    except Exception:
+        log_step = lambda *_a, **_k: None  # noqa: E731
 
     before = _fg_title()
     uia = find_ui_element(target)
     if uia and uia.get("coords"):
         x, y = uia["coords"]
         _click_xy(x, y)
+        log_step(f"UI-дерево «{target}»")
         return {
             "ok": True,
             "need_screen": False,

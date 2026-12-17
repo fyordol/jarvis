@@ -141,6 +141,12 @@ def poll_once(folder: Optional[Path] = None) -> list[dict]:
         _persist()
         for item in fresh:
             print(f"Скачал: {item['name']}")
+            try:
+                from ui.stage import log_step
+
+                log_step(f"скачал {item['name']}")
+            except Exception:
+                pass
     return fresh
 
 
@@ -189,6 +195,12 @@ def is_downloads_command(command: str) -> bool:
 
 
 def run_downloads_command(command: str) -> str:
+    try:
+        from ui.stage import log_step, set_stage
+
+        set_stage("download", "загрузки", progress=-1, step="смотрю загрузки")
+    except Exception:
+        pass
     low = (command or "").strip().lower()
     n = 15
     for token in low.replace("?", " ").split():

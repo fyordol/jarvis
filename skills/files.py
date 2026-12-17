@@ -1,5 +1,6 @@
 """Работа с файлами — только в разрешённых папках."""
 import os
+import re
 import shutil
 import time
 from pathlib import Path
@@ -47,6 +48,32 @@ CHEAP_TEXT_EXTS = {
 FIND_NAME_PREFIXES = ("найди файл ", "где файл ", "поищи файл ", "найди файлы ")
 FIND_TEXT_PREFIXES = ("найди в файлах ", "найди текст ", "поищи в файлах ", "найди по тексту ")
 INCOMPLETE_EXTS = {".crdownload", ".tmp", ".part", ".download"}
+_STOP_WORDS = {
+    "на", "по", "в", "и", "для", "с", "из", "к", "от", "мой", "мои", "моё", "мое",
+    "файл", "файла", "файлы", "the", "a", "of", "to", "my",
+}
+_EXT_TOKENS = {
+    "txt", "pdf", "doc", "docx", "json", "py", "md", "html", "htm", "css", "js",
+    "png", "jpg", "jpeg", "gif", "zip", "rar", "7z", "xlsx", "xls", "ppt", "pptx",
+    "csv", "xml", "yml", "yaml", "log", "ini", "toml", "rtf", "cfg",
+}
+NAME_GROUPS = (
+    frozenset({
+        "билет", "билеты", "билетов", "билета", "билетам", "билете",
+        "ticket", "tickets", "bilety", "bilet", "bilets",
+        "экзамен", "экзамена", "экзамену", "экзамены", "экзамене",
+        "exam", "exams",
+        "задание", "задания", "заданий", "заданию",
+        "вариант", "варианты", "вариантов", "варианта",
+        "кдр",
+    }),
+    frozenset({
+        "дз", "домашка", "домашнее", "homework", "hw",
+    }),
+    frozenset({
+        "инф", "инфа", "информатика", "информатике", "информатики",
+    }),
+)
 
 
 def _sorted_aliases():
@@ -192,9 +219,71 @@ def _pdf_text(path: Path) -> tuple[str, str]:
         return "", "не прочитал PDF"
 
 
+def _fold(text: str) -> str:
+    return (text or "").strip().lower().replace("ё", "е")
+
+
+def name_variants(query: str) -> list[str]:
+    """Маленький набор вариантов имени: синонимы и английские сокращения."""
+    raw = _fold(query)
+    if not raw:
+        return []
+    seen: set[str] = set()
+    out: list[str] = []
+
+    def add(s: str) -> None:
+        v = _fold(s)
+        if not v or v in seen or v in _STOP_WORDS:
+            return
+        if len(v) < 2:
+            return
+        seen.add(v)
+        out.append(v)
+
+    add(raw)
+    add(raw.replace(" ", ""))
+    tokens = [
+        t for t in re.findall(r"[a-zа-я0-9]+", raw)
+        if t not in _STOP_WORDS and t not in _EXT_TOKENS
+    ]
+    for tok in tokens:
+        grouped = False
+        for group in NAME_GROUPS:
+            if tok in group:
+                grouped = True
+                for g in group:
+                    add(g)
+        if grouped:
+            continue
+        if len(tokens) == 1 and len(tok) >= 3:
+            add(tok)
+        elif len(tok) >= 5 and tok != "jarvis":
+            add(tok)
+    return out[:24]
+
+
+def _hay_tokens(text: str) -> list[str]:
+    return re.findall(r"[a-zа-я0-9]+", _fold(text))
+
+
+def _variant_hits(text: str, variants: list[str]) -> bool:
+    hay = _fold(text)
+    if not hay:
+        return False
+    parts = _hay_tokens(hay)
+    for v in variants:
+        if len(v) <= 4:
+            if v in parts:
+                return True
+        elif v in hay:
+            return True
+    return False
+
+
 def search_files(query: str, *, content: bool = False) -> tuple[list[Path], list[str], bool]:
     """Имя по профилю пользователя. Текст — только дешёвые файлы и PDF, с бюджетом."""
-    q = (query or "").strip().lower()
+    q = _fold(query)
+    variants = name_variants(query)
     if not q:
         return [], [], False
     limit = _search_limit()
@@ -241,9 +330,10 @@ def search_files(query: str, *, content: bool = False) -> tuple[list[Path], list
                 if key in seen:
                     continue
                 seen.add(key)
-                if q in name.lower():
+                if _variant_hits(name, variants):
                     name_hits.append(path)
-                    if name.lower() == q and not content:
+                    stem = _fold(Path(name).stem)
+                    if not content and (_fold(name) == q or stem == q):
                         return name_hits[:limit], notes, False
                     if len(name_hits) + len(text_hits) >= limit:
                         break
@@ -258,7 +348,7 @@ def search_files(query: str, *, content: bool = False) -> tuple[list[Path], list
                     blob, note = _pdf_text(path)
                     if note and note not in notes:
                         notes.append(note)
-                if blob and q in blob.lower():
+                if blob and _variant_hits(blob, variants):
                     text_hits.append(path)
                     if len(name_hits) + len(text_hits) >= limit:
                         break
@@ -275,6 +365,12 @@ def is_find_file_command(command: str) -> bool:
 
 
 def cmd_find_file(command: str) -> Optional[str]:
+    try:
+        from ui.stage import log_step, set_stage
+
+        set_stage("search", command, progress=-1)
+    except Exception:
+        log_step = lambda *_a, **_k: None  # noqa: E731
     low = command.strip().lower()
     content = False
     query = ""
@@ -292,6 +388,11 @@ def cmd_find_file(command: str) -> Optional[str]:
         return None
     if not query:
         return "Какой файл искать?"
+    extra = [v for v in name_variants(query) if v != _fold(query)][:6]
+    if extra:
+        log_step(f"ищу «{query}» · {', '.join(extra)}")
+    else:
+        log_step(f"ищу «{query}»")
     hits, notes, timed_out = search_files(query, content=content)
     if not hits and not content:
         hits, notes, timed_out = search_files(query, content=True)
