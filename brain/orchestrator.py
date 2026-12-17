@@ -82,35 +82,50 @@ def orchestrate(command: str, *, execute_simple_fn, run_steps_fn) -> str:
         add_dialog_history(command, remembered)
         return remembered
 
-    from brain.router import route as route_command
     from core.config import get
     import brain.composer as composer_brain
 
     from desktop.selection import current as current_selection
 
     selected = current_selection() is not None
-    try:
-        understood = None if selected else route_command(command)
-    except Exception:
-        understood = None
-    if understood is not None and understood.kind in (
-        "intent", "code", "patch", "fetch", "click", "downloads", "filesearch",
-        "homework", "file",
-    ):
-        print(f"Понял фразу [{understood.kind}]: {understood.steps}")
-        if understood.kind == "intent":
-            result = run_steps_fn(understood.steps)
-        elif understood.kind == "homework":
-            from skills.homework import run_homework
+    local = None
+    if not selected:
+        local = _fast_path(command, execute_simple_fn=execute_simple_fn, run_steps_fn=run_steps_fn)
+    if local is None:
+        local = execute_simple_fn(command)
+        if local is not None:
+            print("Локально [skill]")
+    if local is not None:
+        set_last_action(command, local)
+        add_dialog_history(command, local)
+        return local
 
-            result = run_homework(understood.steps[0])
-        else:
-            result = execute_simple_fn(understood.steps[0])
-            if result is None:
-                result = _run(understood.steps, execute_simple_fn=execute_simple_fn, run_steps_fn=run_steps_fn)
-        set_last_action(command, result)
-        add_dialog_history(command, result)
-        return result
+    qwen_miss = ""
+    if get("brain.enabled", True):
+        from brain.qwen import think
+
+        print("Команда → Qwen")
+        try:
+            from ui.stage import log_step, set_stage
+
+            set_stage("think", "qwen", progress=-1)
+            log_step("qwen")
+        except Exception:
+            pass
+        try:
+            result, cmd_steps = think(
+                command, execute_step=lambda s: _brain_step(s, execute_simple_fn=execute_simple_fn)
+            )
+            if result and not _failed(result):
+                if cmd_steps:
+                    remember_parse(command, cmd_steps, result)
+                set_last_action(command, result)
+                add_dialog_history(command, result)
+                return result
+            qwen_miss = result or ""
+            print("Qwen не справился, пробую Composer")
+        except Exception as e:
+            print("Мозг упал, пробую Composer:", e)
 
     if composer_brain.should_handle(command):
         print("Команда → Composer 2.5")
@@ -119,36 +134,18 @@ def orchestrate(command: str, *, execute_simple_fn, run_steps_fn) -> str:
                 command, execute_step=lambda s: _brain_step(s, execute_simple_fn=execute_simple_fn)
             )
         except Exception as e:
-            print("Composer упал, локальный мозг:", e)
+            print("Composer упал:", e)
             result = ""
         if result:
             set_last_action(command, result)
             add_dialog_history(command, result)
             return result
-        print("Composer пусто, локальный путь")
+        print("Composer пусто")
 
-    fast = None
-    if not selected:
-        fast = _fast_path(command, execute_simple_fn=execute_simple_fn, run_steps_fn=run_steps_fn)
-    if fast is not None:
-        set_last_action(command, fast)
-        add_dialog_history(command, fast)
-        return fast
-
-    if get("brain.enabled", True):
-        from brain.qwen import think
-
-        try:
-            result, cmd_steps = think(
-                command, execute_step=lambda s: _brain_step(s, execute_simple_fn=execute_simple_fn)
-            )
-            if cmd_steps:
-                remember_parse(command, cmd_steps, result)
-            set_last_action(command, result)
-            add_dialog_history(command, result)
-            return result
-        except Exception as e:
-            print("Мозг упал, перехожу на планировщик:", e)
+    if qwen_miss:
+        set_last_action(command, qwen_miss)
+        add_dialog_history(command, qwen_miss)
+        return qwen_miss
 
     try:
         steps = decompose_command(command)
@@ -206,21 +203,34 @@ def _fast_path(command: str, *, execute_simple_fn, run_steps_fn) -> Optional[str
         routed = None
 
     if routed is not None:
-        print(f"Быстрый маршрут [{routed.kind}]: {routed.steps}")
+        print(f"Локально [{routed.kind}]: {routed.steps}")
+        try:
+            from ui.stage import log_step
+
+            log_step(f"локально · {routed.kind}")
+        except Exception:
+            pass
         if routed.kind == "homework":
             from skills.homework import run_homework
 
             return run_homework(routed.steps[0])
-        if routed.kind in ("code", "patch", "fetch", "click", "downloads", "filesearch", "file"):
+        if routed.kind in ("code", "patch", "fetch", "click", "downloads", "filesearch", "file", "single", "macro"):
             result = execute_simple_fn(routed.steps[0])
-            if result is not None:
-                return result
-        result = _run(routed.steps, execute_simple_fn=execute_simple_fn, run_steps_fn=run_steps_fn)
-        print(f"Быстрый маршрут: {time.perf_counter() - started:.2f} с")
-        if not (routed.safe_fallback and _failed(result)):
+            print(f"Локально: {time.perf_counter() - started:.2f} с")
+            if result is None:
+                return None
+            if routed.safe_fallback and _failed(result):
+                return None
             return result
-        print("Быстрый маршрут не попал, зову планировщик")
-        return None
+        results = []
+        for step in routed.steps:
+            one = execute_simple_fn(step)
+            if one is None:
+                print("Локально: шаг без skill, дальше по лестнице")
+                return None
+            results.append(one)
+        print(f"Локально: {time.perf_counter() - started:.2f} с")
+        return " ".join(results)
 
     learned = lookup_learned_parse(command)
     if learned:

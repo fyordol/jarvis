@@ -322,6 +322,8 @@ class _Handler(BaseHTTPRequestHandler):
             from ui.pane import snapshot as files_snapshot
             from ui.stage import snapshot as stage_snapshot
 
+            from control.keyboard import ptt_label
+
             self._json(200, {
                 "ok": True,
                 "model_ready": _model_ready,
@@ -332,6 +334,7 @@ class _Handler(BaseHTTPRequestHandler):
                 "voice": _voice,
                 "stage": stage_snapshot(),
                 "files": files_snapshot(),
+                "ptt": ptt_label(),
             })
             return
         if parsed.path == "/api/events":
@@ -342,6 +345,8 @@ class _Handler(BaseHTTPRequestHandler):
             from ui.pane import snapshot as files_snapshot
             from ui.stage import snapshot as stage_snapshot
 
+            from control.keyboard import ptt_label
+
             self._json(200, {
                 "ok": True,
                 "events": _events_since(since),
@@ -350,6 +355,7 @@ class _Handler(BaseHTTPRequestHandler):
                 "stage": stage_snapshot(),
                 "busy": _busy,
                 "files": files_snapshot(),
+                "ptt": ptt_label(),
             })
             return
         if parsed.path == "/api/preview":

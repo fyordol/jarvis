@@ -68,6 +68,7 @@ def enabled() -> bool:
 
 
 def should_handle(command: str, *, routed_kind: str = "") -> bool:
+    """Только последняя ступень лестницы. Сам вызов — после локального пути и Qwen."""
     return enabled()
 
 

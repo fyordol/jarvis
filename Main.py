@@ -93,7 +93,15 @@ from ui.app import (
     start_ui_server,
     wait_shutdown,
 )
-from control.keyboard import esc_down, esc_generation, esc_held, install_escape_hook, tap_escape
+from control.keyboard import (
+    esc_down,
+    esc_generation,
+    esc_held,
+    install_escape_hook,
+    ptt_label,
+    ptt_pass_through,
+    tap_escape,
+)
 from voice.tts import extract_wake_command, normalize_stt, prewarm, stop_speaking
 from core.cancel import is_stop_phrase
 
@@ -287,13 +295,13 @@ def _start_worker(command: str) -> None:
 
 
 def _record_hold(source) -> "sr.AudioData | None":
-    """Пишет звук, пока Esc зажат. Короткий тап возвращает None и проходит в окно."""
+    """Пишет звук, пока PTT зажат. Короткий тап Esc проходит в окно, Scroll Lock — нет."""
     tap_sec = float(get("voice.ptt_tap_sec", 0.28))
     gen = esc_generation()
     frames: list[bytes] = []
     started = time.monotonic()
     announced = False
-    print("Esc зажат, пишу")
+    print(f"{ptt_label()} зажат, пишу")
     while esc_down().is_set() and esc_generation() == gen:
         if not announced and time.monotonic() - started >= tap_sec:
             set_voice_state("listening")
@@ -301,7 +309,8 @@ def _record_hold(source) -> "sr.AudioData | None":
         frames.append(source.stream.read(source.CHUNK))
     if time.monotonic() - started < tap_sec:
         _idle()
-        tap_escape()
+        if ptt_pass_through():
+            tap_escape()
         return None
     if not frames:
         return None
@@ -310,11 +319,12 @@ def _record_hold(source) -> "sr.AudioData | None":
 
 def _ptt_loop() -> None:
     if not install_escape_hook():
-        set_voice_state("error", "не смог перехватить Esc")
+        set_voice_state("error", f"не смог перехватить {ptt_label()}")
         wait_shutdown()
         return
-    print("Голос: зажми Esc и говори, отпусти — команда уйдёт. Короткий Esc как обычно.")
-    set_voice_state("armed")
+    key = ptt_label()
+    print(f"Голос: зажми {key} и говори, отпусти — команда уйдёт.")
+    set_voice_state("armed", f"{key} — говори")
     seen = 0
     while True:
         try:
@@ -326,7 +336,8 @@ def _ptt_loop() -> None:
                     if not esc_down().is_set() and esc_generation() != seen:
                         seen = esc_generation()
                         if esc_held() < float(get("voice.ptt_tap_sec", 0.28)):
-                            tap_escape()
+                            if ptt_pass_through():
+                                tap_escape()
                     esc_down().wait()
                     gen = esc_generation()
                     if gen == seen or not esc_down().is_set():

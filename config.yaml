@@ -30,7 +30,7 @@ composer:
   api_key: ""
   min_words: 8
   homework: false
-  every_command: true
+  every_command: false
 
 brain:
   enabled: true
@@ -88,7 +88,7 @@ homework:
 voice:
   wake_words: ["джарвис", "жарвис", "jarvis"]
   require_wake_word: false
-  ptt_key: escape
+  ptt_key: scrolllock
   ptt_tap_sec: 0.28
   tts_enabled: false
   tts_engines: ["silero", "piper", "edge", "pyttsx3"]

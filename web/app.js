@@ -25,15 +25,23 @@ const voiceLine = document.getElementById("voiceLine");
 const voiceText = document.getElementById("voiceText");
 let lastEvent = -1;
 
+let ptt = "scroll lock";
 const VOICE_LABELS = {
   off: "микрофон выключен",
-  armed: "esc — говори",
-  listening: "слушаю, отпусти esc",
+  armed: "scroll lock — говори",
+  listening: "слушаю, отпусти scroll lock",
   recognizing: "разбираю",
   working: "делаю",
   confirm: "подтверди",
   error: "микрофон не работает",
 };
+
+function applyPtt(label) {
+  if (!label) return;
+  ptt = label;
+  VOICE_LABELS.armed = `${ptt} — говори`;
+  VOICE_LABELS.listening = `слушаю, отпусти ${ptt}`;
+}
 
 function escapeHtml(s) {
   return String(s)
@@ -279,6 +287,7 @@ async function pollEvents() {
         lastEvent = e.id;
       }
     }
+    applyPtt(data.ptt);
     renderVoice(data.voice);
     renderStage(data.stage);
     applyFiles(data.files);
@@ -322,6 +331,7 @@ async function refreshStatus() {
   try {
     const r = await fetch("/api/status");
     const data = await r.json();
+    applyPtt(data.ptt);
     renderStage(data.stage);
     applyFiles(data.files);
     if (data.model_error) {
