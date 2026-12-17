@@ -577,9 +577,14 @@ def run_homework(command: str) -> str:
         remember_file(path, "создал")
     except Exception:
         pass
-    os.startfile(path)
+    try:
+        from ui.pane import offer_file
 
-    msg = f"ДЗ готово: {subjects}. Решение открыл — {path.name}"
+        offer_file(path)
+    except Exception:
+        pass
+
+    msg = f"ДЗ готово: {subjects}. Решение слева — {path.name}"
     if gdz_queries and get("homework.open_gdz", True):
         from skills.search import open_platform_search
 

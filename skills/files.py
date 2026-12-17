@@ -136,14 +136,13 @@ def cmd_read_file(command: str) -> Optional[str]:
                 return err
             if not path.is_file():
                 return f"Файл не найден: {path}"
-            text = path.read_text(encoding="utf-8", errors="replace")
-            if len(text) > MAX_READ_CHARS:
-                text = text[:MAX_READ_CHARS] + "\n... (обрезано)"
-            lines = text.splitlines()
-            if len(lines) > MAX_READ_LINES:
-                text = "\n".join(lines[:MAX_READ_LINES]) + "\n... (обрезано)"
-            print(text)
-            return f"Прочитал {path.name} ({len(lines)} строк)"
+            try:
+                from ui.pane import offer_file
+
+                offer_file(path)
+            except Exception:
+                pass
+            return f"Открыл {path.name} слева"
 
 
 def _search_limit() -> int:
@@ -259,7 +258,7 @@ def name_variants(query: str) -> list[str]:
             add(tok)
         elif len(tok) >= 5 and tok != "jarvis":
             add(tok)
-    return out[:24]
+    return out[:48]
 
 
 def _hay_tokens(text: str) -> list[str]:
@@ -364,6 +363,13 @@ def is_find_file_command(command: str) -> bool:
     return any(low.startswith(p) for p in (*FIND_NAME_PREFIXES, *FIND_TEXT_PREFIXES))
 
 
+def is_file_view_command(command: str) -> bool:
+    low = (command or "").strip().lower()
+    if low.startswith(("прочитай страницу", "прочитай сайт")):
+        return False
+    return low.startswith(("прочитай файл ", "открой файл "))
+
+
 def cmd_find_file(command: str) -> Optional[str]:
     try:
         from ui.stage import log_step, set_stage
@@ -403,6 +409,12 @@ def cmd_find_file(command: str) -> Optional[str]:
         return f"Файл «{query}» не найден.{extra}{more}".strip()
     for p in hits:
         print(f"  {p}")
+        try:
+            from ui.pane import offer_file
+
+            offer_file(p)
+        except Exception:
+            pass
     kind = "по имени и тексту" if content else "по имени"
     extra = (" " + "; ".join(notes)) if notes else ""
     more = " (обход не весь, лимит времени)" if timed_out else ""
@@ -418,9 +430,17 @@ def cmd_open_file(command: str) -> Optional[str]:
         return err
     if not path.exists():
         return f"Файл не найден: {path}"
-    os.startfile(path)
+    try:
+        from ui.pane import offer_file
+
+        offer_file(path)
+    except Exception:
+        pass
     remember_file(path, "открыл")
-    return f"Открываю {path.name}"
+    if path.suffix.lower() not in {".md", ".markdown", ".pdf", ".txt", ".png", ".jpg", ".jpeg"}:
+        os.startfile(path)
+        return f"Открываю {path.name}"
+    return f"Открыл {path.name} слева"
 
 
 def cmd_create_file(command: str) -> Optional[str]:

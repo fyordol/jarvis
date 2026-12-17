@@ -63,8 +63,8 @@ def open_app_window(url: str) -> bool:
     si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
     si.wShowWindow = 1
     subprocess.Popen(
-        [chrome, f"--app={url}", f"--user-data-dir={profile}", "--window-size=440,780",
-         "--no-first-run", "--no-default-browser-check"],
+        [chrome, f"--app={url}", f"--user-data-dir={profile}", "--window-size=1280,820",
+         "--window-position=80,40", "--no-first-run", "--no-default-browser-check"],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         startupinfo=si,
@@ -84,9 +84,47 @@ def _raise_window_later(title: str, wait_sec: float = 6.0) -> None:
         while time.time() < end:
             time.sleep(0.4)
             if _focus_win32(title, exact=True):
+                _resize_app_window(title, 1280, 820)
                 return
 
     threading.Thread(target=run, daemon=False, name="jarvis-raise").start()
+
+
+def _resize_app_window(title: str, width: int, height: int) -> None:
+    try:
+        import ctypes
+        import sys
+
+        if sys.platform != "win32":
+            return
+        user32 = ctypes.windll.user32
+        found = []
+
+        def enum_callback(hwnd, _):
+            if not user32.IsWindowVisible(hwnd):
+                return True
+            length = user32.GetWindowTextLengthW(hwnd)
+            if length == 0:
+                return True
+            buf = ctypes.create_unicode_buffer(length + 1)
+            user32.GetWindowTextW(hwnd, buf, length + 1)
+            if buf.value == title:
+                found.append(hwnd)
+                return False
+            return True
+
+        WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        user32.EnumWindows(WNDENUMPROC(enum_callback), 0)
+        if not found:
+            return
+        hwnd = ctypes.c_void_p(found[0])
+        user32.SetWindowPos.argtypes = [
+            ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
+            ctypes.c_int, ctypes.c_int, ctypes.c_uint,
+        ]
+        user32.SetWindowPos(hwnd, ctypes.c_void_p(0), 80, 40, width, height, 0x0040)
+    except Exception:
+        pass
 
 
 def open_url(url: str, new_tab: bool = True) -> None:

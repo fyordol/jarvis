@@ -255,7 +255,7 @@ def _skill_kind(cmd: str) -> Optional[str]:
         from skills.code import is_code_command
         from skills.downloads import is_downloads_command
         from skills.fetch import is_fetch_command
-        from skills.files import is_find_file_command
+        from skills.files import is_file_view_command, is_find_file_command
         from skills.patch import is_patch_command
         from desktop.click_path import is_click_command
 
@@ -271,6 +271,8 @@ def _skill_kind(cmd: str) -> Optional[str]:
             return "downloads"
         if is_find_file_command(cmd):
             return "filesearch"
+        if is_file_view_command(cmd):
+            return "file"
     except Exception:
         return None
     return None

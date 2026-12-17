@@ -95,10 +95,15 @@ def orchestrate(command: str, *, execute_simple_fn, run_steps_fn) -> str:
         understood = None
     if understood is not None and understood.kind in (
         "intent", "code", "patch", "fetch", "click", "downloads", "filesearch",
+        "homework", "file",
     ):
         print(f"Понял фразу [{understood.kind}]: {understood.steps}")
         if understood.kind == "intent":
             result = run_steps_fn(understood.steps)
+        elif understood.kind == "homework":
+            from skills.homework import run_homework
+
+            result = run_homework(understood.steps[0])
         else:
             result = execute_simple_fn(understood.steps[0])
             if result is None:
@@ -206,7 +211,7 @@ def _fast_path(command: str, *, execute_simple_fn, run_steps_fn) -> Optional[str
             from skills.homework import run_homework
 
             return run_homework(routed.steps[0])
-        if routed.kind in ("code", "patch", "fetch", "click", "downloads", "filesearch"):
+        if routed.kind in ("code", "patch", "fetch", "click", "downloads", "filesearch", "file"):
             result = execute_simple_fn(routed.steps[0])
             if result is not None:
                 return result

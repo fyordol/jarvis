@@ -238,7 +238,19 @@ def execute_locked(text: str) -> str:
             from ui.stage import begin_command, end_command
 
             begin_command(text)
+            try:
+                from ui.pane import begin_turn
+
+                begin_turn()
+            except Exception:
+                pass
             result = execute(text)
+            try:
+                from ui.pane import publish_result
+
+                result = publish_result(result)
+            except Exception:
+                pass
             end_command(result)
             return result
         except cancel.Cancelled:
@@ -276,7 +288,14 @@ def _run_command(text: str) -> tuple[int, dict]:
             speak(result)
         except Exception:
             pass
-        return 200, {"ok": True, "result": str(result), "command": text}
+        from ui.pane import snapshot as files_snapshot
+
+        return 200, {
+            "ok": True,
+            "result": str(result),
+            "command": text,
+            "files": files_snapshot(),
+        }
     except Exception as exc:
         return 500, {"ok": False, "error": str(exc)}
 
@@ -300,6 +319,7 @@ class _Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         if parsed.path == "/api/status":
+            from ui.pane import snapshot as files_snapshot
             from ui.stage import snapshot as stage_snapshot
 
             self._json(200, {
@@ -311,6 +331,7 @@ class _Handler(BaseHTTPRequestHandler):
                 "model": str(get("llama.model", "")).replace(".gguf", ""),
                 "voice": _voice,
                 "stage": stage_snapshot(),
+                "files": files_snapshot(),
             })
             return
         if parsed.path == "/api/events":
@@ -318,6 +339,7 @@ class _Handler(BaseHTTPRequestHandler):
                 since = int(parse_qs(parsed.query).get("since", ["0"])[0])
             except ValueError:
                 since = 0
+            from ui.pane import snapshot as files_snapshot
             from ui.stage import snapshot as stage_snapshot
 
             self._json(200, {
@@ -327,7 +349,20 @@ class _Handler(BaseHTTPRequestHandler):
                 "last": _event_seq,
                 "stage": stage_snapshot(),
                 "busy": _busy,
+                "files": files_snapshot(),
             })
+            return
+        if parsed.path == "/api/preview":
+            qs = parse_qs(parsed.query)
+            path = unquote((qs.get("path") or [""])[0])
+            file_id = (qs.get("id") or [""])[0]
+            from ui.pane import preview_payload
+
+            code, body, ctype = preview_payload(path, file_id)
+            if ctype == "json" or isinstance(body, dict):
+                self._json(code, body if isinstance(body, dict) else {"ok": False})
+                return
+            self._send(code, body, ctype)
             return
         if parsed.path == "/api/bus":
             if not RESULT.is_file():

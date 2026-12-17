@@ -9,9 +9,17 @@ const stageLabel = document.getElementById("stageLabel");
 const stageDetail = document.getElementById("stageDetail");
 const railFill = document.getElementById("railFill");
 const tape = document.getElementById("tape");
+const fileTabs = document.getElementById("fileTabs");
+const fileEmpty = document.getElementById("fileEmpty");
+const fileMd = document.getElementById("fileMd");
+const filePdf = document.getElementById("filePdf");
+const fileImg = document.getElementById("fileImg");
+const fileText = document.getElementById("fileText");
 
 let ready = false;
 let busy = false;
+let openFiles = [];
+let activeKey = "";
 
 const voiceLine = document.getElementById("voiceLine");
 const voiceText = document.getElementById("voiceText");
@@ -26,6 +34,198 @@ const VOICE_LABELS = {
   confirm: "подтверди",
   error: "микрофон не работает",
 };
+
+function escapeHtml(s) {
+  return String(s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function inlineMd(s) {
+  let t = escapeHtml(s);
+  t = t.replace(/`([^`]+)`/g, "<code>$1</code>");
+  t = t.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  t = t.replace(/(^|[^\*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
+  t = t.replace(
+    /\[([^\]]+)\]\((https?:[^)]+)\)/g,
+    '<a href="$2" target="_blank" rel="noreferrer">$1</a>',
+  );
+  t = t.replace(
+    /([A-Za-z]:\\[^\s<&]+)/g,
+    '<button type="button" class="file-link" data-path="$1">$1</button>',
+  );
+  return t;
+}
+
+function renderMarkdown(src) {
+  const root = document.createElement("div");
+  root.className = "md-body";
+  const lines = String(src || "").replace(/\r\n/g, "\n").split("\n");
+  let i = 0;
+  let para = [];
+  let list = null;
+
+  function flushPara() {
+    if (!para.length) return;
+    const p = document.createElement("p");
+    p.innerHTML = inlineMd(para.join("\n"));
+    root.appendChild(p);
+    para = [];
+  }
+
+  function flushList() {
+    if (!list) return;
+    root.appendChild(list);
+    list = null;
+  }
+
+  while (i < lines.length) {
+    const line = lines[i];
+    if (line.startsWith("```")) {
+      flushPara();
+      flushList();
+      const buf = [];
+      i += 1;
+      while (i < lines.length && !lines[i].startsWith("```")) {
+        buf.push(lines[i]);
+        i += 1;
+      }
+      const pre = document.createElement("pre");
+      pre.textContent = buf.join("\n");
+      root.appendChild(pre);
+      i += 1;
+      continue;
+    }
+    if (/^---+$/.test(line.trim())) {
+      flushPara();
+      flushList();
+      root.appendChild(document.createElement("hr"));
+      i += 1;
+      continue;
+    }
+    const hm = /^(#{1,3})\s+(.*)$/.exec(line);
+    if (hm) {
+      flushPara();
+      flushList();
+      const h = document.createElement("h" + hm[1].length);
+      h.innerHTML = inlineMd(hm[2]);
+      root.appendChild(h);
+      i += 1;
+      continue;
+    }
+    const lm = /^\s*[-*]\s+(.*)$/.exec(line);
+    if (lm) {
+      flushPara();
+      if (!list) list = document.createElement("ul");
+      const li = document.createElement("li");
+      li.innerHTML = inlineMd(lm[1]);
+      list.appendChild(li);
+      i += 1;
+      continue;
+    }
+    if (!line.trim()) {
+      flushPara();
+      flushList();
+      i += 1;
+      continue;
+    }
+    flushList();
+    para.push(line);
+    i += 1;
+  }
+  flushPara();
+  flushList();
+  return root;
+}
+
+function looksMd(text) {
+  const t = String(text || "");
+  return /(^|\n)#{1,3}\s/.test(t) || t.includes("**") || t.includes("`") || t.includes("\n- ");
+}
+
+function fileKey(item) {
+  return String(item.id || item.path || item.name || "");
+}
+
+function hideViews() {
+  fileEmpty.hidden = true;
+  fileMd.hidden = true;
+  filePdf.hidden = true;
+  fileImg.hidden = true;
+  fileText.hidden = true;
+  fileMd.replaceChildren();
+  filePdf.removeAttribute("src");
+  fileImg.removeAttribute("src");
+  fileText.textContent = "";
+}
+
+async function showFile(item) {
+  if (!item) {
+    hideViews();
+    fileEmpty.hidden = false;
+    return;
+  }
+  activeKey = fileKey(item);
+  paintTabs();
+  hideViews();
+  const q = item.id
+    ? `id=${encodeURIComponent(item.id)}`
+    : `path=${encodeURIComponent(item.path || "")}`;
+  const kind = item.kind || "";
+  if (kind === "pdf" && item.path) {
+    filePdf.src = `/api/preview?${q}`;
+    filePdf.hidden = false;
+    return;
+  }
+  if (kind === "image" && item.path) {
+    fileImg.src = `/api/preview?${q}`;
+    fileImg.hidden = false;
+    return;
+  }
+  try {
+    const r = await fetch(`/api/preview?${q}`);
+    const data = await r.json();
+    if (!r.ok || !data.ok) {
+      fileEmpty.hidden = false;
+      fileEmpty.textContent = data.error || "не открылось";
+      return;
+    }
+    const text = data.text || "";
+    if ((data.kind || kind) === "md" || looksMd(text)) {
+      fileMd.replaceChildren(renderMarkdown(text));
+      fileMd.hidden = false;
+    } else {
+      fileText.textContent = text;
+      fileText.hidden = false;
+    }
+  } catch {
+    fileEmpty.hidden = false;
+    fileEmpty.textContent = "нет связи";
+  }
+}
+
+function paintTabs() {
+  fileTabs.replaceChildren(...openFiles.map((item) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = item.name || "файл";
+    b.title = item.path || item.name || "";
+    if (fileKey(item) === activeKey) b.className = "on";
+    b.addEventListener("click", () => showFile(item));
+    return b;
+  }));
+}
+
+function applyFiles(list) {
+  if (!Array.isArray(list) || !list.length) return;
+  const keys = list.map(fileKey).join("|");
+  const prev = openFiles.map(fileKey).join("|");
+  if (keys === prev) return;
+  openFiles = list;
+  paintTabs();
+  showFile(list[list.length - 1]);
+}
 
 function renderVoice(v) {
   if (!v) return;
@@ -81,13 +281,23 @@ async function pollEvents() {
     }
     renderVoice(data.voice);
     renderStage(data.stage);
+    applyFiles(data.files);
   } catch {}
 }
 
 function addMsg(role, text, voiced = false) {
   const el = document.createElement("div");
   el.className = `msg ${role}${voiced ? " voiced" : ""}`;
-  el.textContent = text;
+  if (role === "bot" && looksMd(text)) {
+    el.appendChild(renderMarkdown(text));
+  } else if (role === "bot") {
+    const p = document.createElement("p");
+    p.className = "md-body";
+    p.innerHTML = inlineMd(text);
+    el.appendChild(p);
+  } else {
+    el.textContent = text;
+  }
   logEl.appendChild(el);
   logEl.scrollTop = logEl.scrollHeight;
 }
@@ -113,6 +323,7 @@ async function refreshStatus() {
     const r = await fetch("/api/status");
     const data = await r.json();
     renderStage(data.stage);
+    applyFiles(data.files);
     if (data.model_error) {
       ready = false;
       pill.dataset.state = "error";
@@ -167,6 +378,7 @@ form.addEventListener("submit", async (e) => {
       addMsg("bot", data.error || "не вышло");
     } else {
       addMsg("bot", data.result || "сделал");
+      applyFiles(data.files);
     }
   } catch {
     addMsg("bot", "нет связи с jarvis");
@@ -184,7 +396,15 @@ document.getElementById("chips").addEventListener("click", (e) => {
   input.focus();
 });
 
-addMsg("sys", "тут. пиши, что сделать.");
+logEl.addEventListener("click", (e) => {
+  const btn = e.target.closest(".file-link");
+  if (!btn) return;
+  const path = btn.getAttribute("data-path");
+  if (!path) return;
+  applyFiles([...openFiles.filter((x) => x.path !== path), { path, name: path.split(/\\|\//).pop(), kind: path.toLowerCase().endsWith(".pdf") ? "pdf" : "md" }]);
+});
+
+addMsg("sys", "слева файлы, справа чат.");
 refreshStatus();
 setInterval(refreshStatus, 1200);
 pollEvents();
