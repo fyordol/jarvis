@@ -4,6 +4,7 @@ from typing import Optional
 
 import pyautogui
 
+from core.cancel import check
 from core.config import get
 
 pyautogui.FAILSAFE = True
@@ -41,6 +42,7 @@ def _duration() -> float:
 
 
 def click(x: int, y: int, button: str = "left"):
+    check()
     pyautogui.click(int(x), int(y), button=button, duration=_duration())
 
 
@@ -51,6 +53,7 @@ def move(x: int, y: int, duration: Optional[float] = None):
 
 
 def move_and_click(x: int, y: int, duration: Optional[float] = None):
+    check()
     if duration is None:
         duration = _duration()
     x, y = int(x), int(y)
@@ -60,10 +63,12 @@ def move_and_click(x: int, y: int, duration: Optional[float] = None):
 
 
 def double_click(x: int, y: int):
+    check()
     pyautogui.doubleClick(int(x), int(y), duration=_duration())
 
 
 def right_click(x: int, y: int):
+    check()
     pyautogui.rightClick(int(x), int(y), duration=_duration())
 
 
@@ -72,10 +77,12 @@ def get_mouse_position():
 
 
 def scroll(amount: int):
+    check()
     pyautogui.scroll(amount)
 
 
 def drag(start_x: int, start_y: int, end_x: int, end_y: int, duration: float = 0.15):
+    check()
     pyautogui.moveTo(int(start_x), int(start_y), duration=0)
     pyautogui.dragTo(int(end_x), int(end_y), duration=duration, button="left")
 

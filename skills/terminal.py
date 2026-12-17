@@ -61,7 +61,9 @@ def run_terminal_command(cmd: str, cwd: Optional[Path] = None) -> str:
     if not work_dir.exists():
         work_dir = DEFAULT_CWD
     try:
-        result = subprocess.run(
+        from core.proc import run as run_hidden
+
+        result = run_hidden(
             cmd, shell=True, cwd=str(work_dir),
             capture_output=True, text=True, encoding="utf-8", errors="replace",
             timeout=_timeout(),

@@ -69,7 +69,15 @@ _failed_engines: set[str] = set()
 
 
 def normalize_stt(text: str) -> str:
-    text = text.lower().strip()
+    raw = (text or "").strip()
+    try:
+        from skills.registry import keep_case
+
+        if keep_case(raw):
+            return re.sub(r"\s+", " ", raw).strip()
+    except Exception:
+        pass
+    text = raw.lower()
     for pattern, repl in _REPLACEMENTS:
         text = re.sub(pattern, repl, text)
     return re.sub(r"\s+", " ", text).strip()
@@ -437,7 +445,7 @@ def narrate(text: str) -> None:
 
 
 def prewarm(phrases: tuple[str, ...] = (
-    "Да, слушаю", "Секунду", "Ищу в сети", "Выполняю", "Смотрю на экран", "Готово",
+    "Да", "Секунду", "Ищу", "Делаю", "Смотрю", "Сделал",
 )) -> None:
     """Грузит модель и заранее синтезирует частые фразы, чтобы они звучали мгновенно."""
     if not _cfg("voice.tts_enabled", True):

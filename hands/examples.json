@@ -1,0 +1,57 @@
+{
+  "note": "Координаты — пиксели скриншота. box = [x, y, ширина, высота] допустимой области клика. Пока null: жду скрин и посчитаю.",
+  "examples": [
+    {
+      "id": "tg-chat",
+      "shot": "shots/telegram-chat.png",
+      "need": "Telegram, открытый личный чат, видно поле ввода внизу",
+      "phrase": "открой телегу и напиши там привет",
+      "steps": [
+        {"action": "cmd", "text": "открой telegram"},
+        {"action": "click", "target": "поле сообщения", "box": null},
+        {"action": "write", "text": "привет"}
+      ]
+    },
+    {
+      "id": "tg-search",
+      "shot": "shots/telegram-search.png",
+      "need": "Telegram, открыт поиск чатов (Ctrl+K), в строке уже есть имя",
+      "phrase": "напиши маме в телеге буду в 8",
+      "steps": [
+        {"action": "cmd", "text": "открой telegram"},
+        {"action": "hotkey", "keys": ["ctrl", "k"]},
+        {"action": "click", "target": "строка поиска чатов", "box": null},
+        {"action": "write", "text": "мама"},
+        {"action": "click", "target": "чат мама в результатах", "box": null},
+        {"action": "click", "target": "поле сообщения", "box": null},
+        {"action": "write", "text": "буду в 8"}
+      ]
+    },
+    {
+      "id": "dc-chat",
+      "shot": "shots/discord-chat.png",
+      "need": "Discord, открыт текстовый канал, видно поле ввода внизу",
+      "phrase": "открой дискорд и напиши там привет",
+      "steps": [
+        {"action": "cmd", "text": "открой discord"},
+        {"action": "click", "target": "поле сообщения", "box": null},
+        {"action": "write", "text": "привет"}
+      ]
+    },
+    {
+      "id": "dc-search",
+      "shot": "shots/discord-search.png",
+      "need": "Discord, открыт быстрый переход (Ctrl+K)",
+      "phrase": "напиши другу в дискорде привет",
+      "steps": [
+        {"action": "cmd", "text": "открой discord"},
+        {"action": "hotkey", "keys": ["ctrl", "k"]},
+        {"action": "click", "target": "строка быстрого перехода", "box": null},
+        {"action": "write", "text": "друг"},
+        {"action": "click", "target": "чат друг в результатах", "box": null},
+        {"action": "click", "target": "поле сообщения", "box": null},
+        {"action": "write", "text": "привет"}
+      ]
+    }
+  ]
+}

@@ -45,6 +45,21 @@ brain:
   browser_wait_sec: 3
   headless_timeout_sec: 20
 
+code:
+  max_rounds: 3
+  timeout_sec: 60
+  scripts_dir: ""
+
+fetch:
+  max_chars: 12000
+  summary_chars: 800
+  timeout_sec: 15
+
+click:
+  recover: true
+  tab_limit: 16
+  find_enter: true
+
 search:
   llm_rewrite_over_words: 4
   engine: yandex
@@ -73,7 +88,7 @@ homework:
 voice:
   wake_words: ["джарвис", "жарвис", "jarvis"]
   require_wake_word: false
-  ptt_key: escape
+  ptt_key: scrolllock
   ptt_tap_sec: 0.28
   tts_enabled: false
   tts_engines: ["silero", "piper", "edge", "pyttsx3"]
@@ -136,6 +151,14 @@ files:
     - documents
     - downloads
     - jarvis
+  search_max: 40
+  search_budget_sec: 3.5
+
+downloads:
+  watch: true
+  poll_sec: 2
+  remember: 80
+  folder: ""
 
 terminal:
   enabled: true

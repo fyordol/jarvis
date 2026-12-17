@@ -13,29 +13,37 @@ _agent = None
 _agent_lock = threading.Lock()
 _execute_step: Optional[Callable[[str], str]] = None
 _busy = False
+_tool_hits = 0
+_REFUSAL = (
+    "недоступн", "не выполнено", "mcp", "в этом чате",
+    "custom-user-tools", "инструменты jarvis",
+)
 
-SYSTEM = """Ты мозг Джарвиса на Windows-ПК пользователя.
+SYSTEM = """Ты Composer — мозг Джарвиса на Windows-ПК.
 
-Простые команды («открой ютуб», «громче») уже отработаны без тебя. Тебя зовут на сложное: несколько шагов, экран, сообщения, поиск по смыслу, ДЗ, вопросы по фактам с проверкой.
+У тебя обычные инструменты Composer (поиск в интернете, чтение страниц) И руки Jarvis. Пользуйся поиском. Не пиши, что инструментов нет, MCP или Cursor — это ложь.
 
-Действуй ТОЛЬКО инструментами Jarvis. Не правь файлы репозитория, не вызывай shell/терминал Cursor, не пиши код проекта. Браузер — Яндекс Браузер. Не говори «сэр».
+ДЗ, задачи, факты, «реши», «найди ответ» — сначала веб-поиск (ГДЗ, условие, разбор), потом решение по найденному. Не выдумывай номера из головы, если можно нагуглить.
 
-Инструменты:
-- jarvis_cmd: быстрые команды. Формы: открой X, закрой X, поиск на ютуб X, найди X (Яндекс), зайди на site.ru, открой файл/папку, громче, тише, пауза, новая вкладка, переключись на [окно], посчитай [выражение], сделай дз …
-- jarvis_type: напечатать текст в активное окно
-- jarvis_keys: клавиши, например ["ctrl","l"] или ["enter"]
-- jarvis_screen: одно действие по скриншоту (клик по кнопке/видео/полю)
-- jarvis_look: посмотреть экран и ответить на вопрос
-- jarvis_web: поиск в интернете, вернёт текст
-- jarvis_python: короткий Python, пути только прямыми слешами C:/Users/PC/...
-- jarvis_wait: пауза, секунды, максимум 5
+ПК: jarvis_cmd / jarvis_type / jarvis_keys / jarvis_screen / jarvis_look / jarvis_script / jarvis_patch / jarvis_fetch / jarvis_click. Не правь репозиторий Jarvis без просьбы. Браузер пользователя — Яндекс Браузер.
+
+Ответ пользователю — коротко и сухо, как свой человек за этим компом: факт в прошедшем времени («открыл ютуб», «не нашёл чат — какой?»). Без «сэр», «системы», «выполняю», «к вашим услугам», без восклицаний. Решения ДЗ и ответы на вопросы — полностью, но без вступлений.
+
+Инструменты Jarvis:
+- jarvis_cmd: открой X, закрой X, поиск на ютуб X, найди X (Яндекс), найди файл X, что я скачал, зайди на site.ru, файл/папка, громче, пауза, сделай дз …
+- jarvis_type / jarvis_keys / jarvis_screen / jarvis_look / jarvis_web / jarvis_python / jarvis_wait
+- jarvis_script: написать Python-файл, прогнать, по ошибке починить (цикл)
+- jarvis_patch: правка файла в проекте + git diff (не алиас папки)
+- jarvis_fetch: скачать URL, текст страницы, резюме (не сниппеты Яндекса)
+- jarvis_click: клик с восстановлением — UI-дерево, иначе Tab+Enter / Ctrl+F, иначе скрин «хз»
 
 Правила:
-1. Сначала открой нужное окно, потом type/keys/screen.
-2. Сообщения людям: enter только когда jarvis_look подтвердил нужный чат.
-3. Удаление/перемещение файлов — только jarvis_python, пользователь подтвердит.
-4. Если не хватает данных — спроси текстом, не угадывай.
-5. Ответ пользователю — коротко по-русски в конце, только по фактам инструментов.
+1. Сначала пойми всю фразу. «там/туда» — место, не текст. «открой телегу и напиши там привет» → открыть telegram, один jarvis_screen «кликни поле ввода сообщения и напиши привет».
+2. Telegram/Discord: jarvis_keys ctrl+k → jarvis_type имя → jarvis_wait 0.8 → jarvis_keys enter → jarvis_type текст. Поле ввода после выбора чата уже в фокусе, jarvis_screen не нужен. Enter для отправки — только после «отправь сообщение».
+3. Сначала окно, потом type/keys/screen.
+4. jarvis_screen и jarvis_look — по ~10 секунд каждый. Сначала jarvis_cmd/jarvis_keys/jarvis_type. jarvis_screen — одной задачей на всё, что уже видно («кликни поле поиска и напиши X»), не два вызова подряд. Новый jarvis_screen — только после смены экрана. jarvis_look — только прочитать текст с экрана, не проверять перед вводом.
+5. Ответ пользователю — по фактам поиска и инструментов.
+6. Блок «Выделено пользователем» в контексте — это то, что он выделил мышкой. «это/этот файл/эта папка/выделенное» — про него. Файлы и папки читай по указанным путям (своими инструментами чтения или jarvis_python), выделенный текст уже в блоке.
 """
 
 
@@ -59,48 +67,46 @@ def enabled() -> bool:
     return bool(get("composer.enabled", True)) and bool(_key())
 
 
-def _hard(command: str) -> bool:
-    if get("composer.every_command", False):
-        return True
-    low = command.lower()
-    if any(w in low for w in HARD_ALWAYS):
-        return True
-    try:
-        from skills.message import is_message_command
+def should_handle(command: str, *, routed_kind: str = "") -> bool:
+    """Только последняя ступень лестницы. Сам вызов — после локального пути и Qwen."""
+    return enabled()
 
-        if is_message_command(low) and len(low.split()) >= 5:
-            return True
+
+def _needs_desktop(command: str) -> bool:
+    low = (command or "").lower()
+    try:
+        from skills.homework import is_homework_command
+
+        if is_homework_command(low):
+            return False
     except Exception:
         pass
-    words = [w for w in low.replace(",", " ").split() if w]
-    if len(words) >= int(get("composer.min_words", 8)):
-        return True
-    joins = sum(low.count(m) for m in (" и ", " потом ", " затем ", " после ", ", "))
-    if joins >= 2:
-        return True
-    return False
-
-
-HARD_ALWAYS = (
-    "напиши в ", "отправь ", "сообщ", "разберись", "исправь", "настрой",
-    "объясни как", "почему", "заполни", "переведи", "скачай",
-    "удали файл", "переименуй", "перемести",
-)
-
-
-def should_handle(command: str, *, routed_kind: str = "") -> bool:
-    if not enabled():
+    if any(w in low for w in ("реши", "ответ", "почему", "что такое", "объясни", "перевод")):
         return False
-    return _hard(command)
+    try:
+        from brain.router import route
+
+        routed = route(low)
+    except Exception:
+        return False
+    if routed is None:
+        return False
+    blob = " ".join(routed.steps)
+    return any(blob.startswith(p) or f" {p}" in f" {blob}" for p in (
+        "открой ", "закрой ", "напиши ", "нажми ", "клик", "отправь",
+    ))
 
 
 def _tool(name: str, **kwargs: Any) -> str:
     from brain.qwen import _Stop, _do
+    from core.cancel import Cancelled
 
     try:
         obs, spoken = _do({"tool": name, **kwargs}, _execute_step or (lambda s: s))
     except _Stop as stop:
         return stop.message
+    except Cancelled:
+        return "пользователь сказал «стоп» — прекрати задачу и ничего больше не делай"
     if spoken:
         return spoken if not obs else f"{spoken}\n{obs}"
     return obs or "готово"
@@ -111,6 +117,8 @@ def _tools() -> dict:
 
     def wrap(name: str, execute):
         def run(args, _ctx):
+            global _tool_hits
+            _tool_hits += 1
             print(f"Composer → {name} {args}")
             return execute(args)
 
@@ -150,7 +158,7 @@ def _tools() -> dict:
             execute=wrap("keys", lambda a: _tool("keys", keys=a.get("keys") or [])),
         ),
         "jarvis_screen": CustomTool(
-            description="Одно действие по скриншоту: клик по кнопке, видео, полю, иконке.",
+            description="Один скриншот (~10 с) и до 6 действий по нему: клики, ввод, клавиши. Пример: «кликни поле поиска и напиши котики».",
             input_schema={
                 "type": "object",
                 "properties": {"task": {"type": "string"}},
@@ -159,7 +167,7 @@ def _tools() -> dict:
             execute=wrap("screen", lambda a: _tool("screen", task=a.get("task") or "")),
         ),
         "jarvis_look": CustomTool(
-            description="Посмотреть скриншот экрана и ответить на вопрос.",
+            description="Скриншот (~10 с) и ответ на вопрос по нему. Только чтобы прочитать текст с экрана.",
             input_schema={
                 "type": "object",
                 "properties": {"question": {"type": "string"}},
@@ -194,6 +202,59 @@ def _tools() -> dict:
             },
             execute=wrap("wait", lambda a: _tool("wait", seconds=a.get("seconds") or 1)),
         ),
+        "jarvis_script": CustomTool(
+            description="Написать Python-файл, прогнать, по ошибке починить. Цикл write→run→fix.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "file": {"type": "string"},
+                    "task": {"type": "string"},
+                },
+                "required": ["task"],
+            },
+            execute=wrap("script", lambda a: _tool("script", file=a.get("file") or "", task=a.get("task") or "")),
+        ),
+        "jarvis_patch": CustomTool(
+            description="Поправить файл в проекте и вернуть git diff.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "file": {"type": "string"},
+                    "task": {"type": "string"},
+                    "find": {"type": "string"},
+                    "to": {"type": "string"},
+                },
+                "required": ["file"],
+            },
+            execute=wrap(
+                "patch",
+                lambda a: _tool(
+                    "patch",
+                    file=a.get("file") or "",
+                    task=a.get("task") or "",
+                    find=a.get("find") or "",
+                    to=a.get("to") or "",
+                ),
+            ),
+        ),
+        "jarvis_fetch": CustomTool(
+            description="Скачать URL, вытащить текст, кратко пересказать. Не поиск Яндекса.",
+            input_schema={
+                "type": "object",
+                "properties": {"url": {"type": "string"}},
+                "required": ["url"],
+            },
+            execute=wrap("fetch", lambda a: _tool("fetch", url=a.get("url") or "")),
+        ),
+        "jarvis_click": CustomTool(
+            description="Клик по подписи: UI-дерево, пиксель, Tab+Enter, иначе скрин.",
+            input_schema={
+                "type": "object",
+                "properties": {"target": {"type": "string"}},
+                "required": ["target"],
+            },
+            execute=wrap("click", lambda a: _tool("click", target=a.get("target") or "")),
+        ),
     }
 
 
@@ -210,14 +271,15 @@ def _options():
         api_key=_key(),
         model=str(get("composer.model", "composer-2.5")),
         local=_local_opts(),
-        tools=[],
     )
 
 
 def _get_agent():
     global _agent
+    from core.proc import patch_cursor_bridge
     from cursor_sdk import Agent, CursorAgentError
 
+    patch_cursor_bridge()
     with _agent_lock:
         if _agent is not None:
             return _agent
@@ -228,11 +290,10 @@ def _get_agent():
                 model=str(get("composer.model", "composer-2.5")),
                 api_key=_key(),
                 local=_local_opts(),
-                tools=[],
             )
         except CursorAgentError:
             raise
-        print("Composer 2.5 подключён")
+        print(f"Composer 2.5 подключён, инструментов: {len(_tools())}")
         return _agent
 
 
@@ -249,41 +310,83 @@ def close() -> None:
         pass
 
 
+def used_tools() -> bool:
+    return _tool_hits > 0
+
+
+def looks_like_refusal(text: str) -> bool:
+    low = (text or "").lower()
+    return any(m in low for m in _REFUSAL)
+
+
 def think(command: str, execute_step: Callable[[str], str]) -> str:
-    global _execute_step, _busy
+    global _execute_step, _busy, _tool_hits
     from brain.qwen import _context_block
     from cursor_sdk import CursorAgentError
 
     if _busy:
         return "Composer уже выполняет другую команду"
     _execute_step = execute_step
+    _tool_hits = 0
     _busy = True
     try:
         from ui.app import set_voice_state
 
-        set_voice_state("working", "Composer думает")
+        set_voice_state("working", "думаю")
+        try:
+            from ui.stage import set_stage
+
+            set_stage("think", "думаю", progress=-1)
+        except Exception:
+            pass
     except Exception:
         pass
+    from core import cancel
+
     prompt = f"{SYSTEM}\n\n{_context_block()}\n\nЗадача: {command}"
+    unhook = lambda: None
     try:
         agent = _get_agent()
         run = agent.send(prompt)
         print("Composer run", getattr(run, "id", ""))
+        unhook = cancel.on_cancel(run.cancel)
+        cancel.check()
         text = ""
         if hasattr(run, "text"):
             text = (run.text() or "").strip()
         result = run.wait() if hasattr(run, "wait") else None
+        cancel.check()
         if result is not None and getattr(result, "status", "") == "error":
             return f"Composer не доделал: {getattr(result, 'result', '') or text or 'ошибка'}"
-        return text or (getattr(result, "result", None) if result is not None else "") or "Готово"
+        spoken = text or (getattr(result, "result", None) if result is not None else "") or "сделал"
+        if looks_like_refusal(spoken):
+            print("Composer отказ, локальный путь")
+            return ""
+        if not _tool_hits and _needs_desktop(command):
+            print("Composer не взял инструменты, локальный путь")
+            return ""
+        try:
+            from skills.homework import is_homework_command
+
+            if is_homework_command(command) and not _tool_hits and len(spoken) < 240:
+                print("Composer мало по ДЗ, локальный решатель")
+                return ""
+        except Exception:
+            pass
+        if not _tool_hits:
+            print("Composer ответил без jarvis_* (встроенный поиск ок)")
+        return spoken
     except CursorAgentError as exc:
+        cancel.check()
         print("Composer старт:", exc)
         close()
         return ""
     except Exception as exc:
+        cancel.check()
         print("Composer:", exc)
         close()
         return ""
     finally:
+        unhook()
         _busy = False
         _execute_step = None

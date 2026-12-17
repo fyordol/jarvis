@@ -57,7 +57,7 @@ EXTRACT_PROMPT = """Ты читаешь скриншот. Найди на нём
 - Если заданий не видно — {"login_required": false, "tasks": []}.
 - Никакого текста вне JSON."""
 
-SOLVE_PROMPT = """Ты Джарвис — личный репетитор-отличник. Реши домашнее задание школьника полностью и правильно.
+SOLVE_PROMPT = """Ты Джарвис. Реши домашнее задание школьника полностью и правильно, без вступлений и похвал.
 
 Оформление:
 - Каждый номер/упражнение отдельно, подпиши номер.
@@ -65,6 +65,7 @@ SOLVE_PROMPT = """Ты Джарвис — личный репетитор-отл
 - Русский, литература, языки: выполни задание целиком (вставь буквы, разборы, перевод, сочинение) и коротко поясни правило.
 - Перед ответом проверь вычисления.
 - Если задание ссылается на учебник (№ 245, упр. 112, с. 40), а текста задачи нет — напиши «НУЖЕН ТЕКСТ: …» и что именно прислать, затем дай краткий план решения такого типа.
+- Если ниже есть «Поиск в интернете» — опирайся на него (ГДЗ, разборы), но перепроверь и оформите как решение, не копируй мусор.
 - Пиши по-русски, как в аккуратной тетради, без воды."""
 
 
@@ -202,8 +203,10 @@ def _parse_json(answer: str) -> dict:
     if start == -1 or end == -1:
         return {}
     try:
-        data = json.loads(text[start:end + 1])
-    except json.JSONDecodeError:
+        from core.jsonutil import loads_loose
+
+        data = loads_loose(text[start:end + 1])
+    except (json.JSONDecodeError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
 
@@ -455,12 +458,33 @@ def _gdz_hint(task: HomeworkTask) -> str:
     return " ".join(parts)
 
 
+def _web_for_task(task: HomeworkTask) -> str:
+    query = _gdz_hint(task) or f"{task.subject} {task.task[:160]} решение".strip()
+    if not query:
+        return ""
+    try:
+        from brain.qwen import web_search
+
+        found = web_search(query)
+    except Exception as exc:
+        print("ДЗ поиск:", exc)
+        return ""
+    found = (found or "").strip()
+    if not found or found.startswith("ничего"):
+        return ""
+    return found[: int(get("brain.web_chars", 3500))]
+
+
 def solve_task(task: HomeworkTask) -> str:
     grade = get("homework.grade", "")
     header = f"Предмет: {task.subject}."
     if grade:
         header += f" Класс: {grade}."
     text = f"{header}\nЗадание:\n{task.task}"
+    web = _web_for_task(task)
+    if web:
+        text += "\n\nПоиск в интернете (ГДЗ/разборы):\n" + web
+        print(f"ДЗ поиск ок, {len(web)} симв.")
     if task.image_b64:
         content = [
             {"type": "text", "text": text + "\nЗадание также на картинке — учти рисунки и условия с неё."},
@@ -553,9 +577,14 @@ def run_homework(command: str) -> str:
         remember_file(path, "создал")
     except Exception:
         pass
-    os.startfile(path)
+    try:
+        from ui.pane import offer_file
 
-    msg = f"ДЗ готово: {subjects}. Решение открыл — {path.name}"
+        offer_file(path)
+    except Exception:
+        pass
+
+    msg = f"ДЗ готово: {subjects}. Решение слева — {path.name}"
     if gdz_queries and get("homework.open_gdz", True):
         from skills.search import open_platform_search
 

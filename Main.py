@@ -60,6 +60,9 @@ def _running_instance_url() -> str:
 
 
 _setup_logging()
+from core.proc import hide_console
+
+hide_console()
 _existing = _running_instance_url()
 if _existing:
     from skills.search import open_app_window
@@ -80,7 +83,9 @@ from core.server import start_server, stop_server
 from ui.app import (
     ensure_launcher,
     execute_locked,
+    is_busy,
     open_chrome_app,
+    stop_current,
     push_event,
     request_shutdown,
     set_model_ready,
@@ -88,8 +93,17 @@ from ui.app import (
     start_ui_server,
     wait_shutdown,
 )
-from control.keyboard import esc_down, esc_generation, esc_held, install_escape_hook, tap_escape
-from voice.tts import extract_wake_command, normalize_stt, prewarm
+from control.keyboard import (
+    esc_down,
+    esc_generation,
+    esc_held,
+    install_escape_hook,
+    ptt_label,
+    ptt_pass_through,
+    tap_escape,
+)
+from voice.tts import extract_wake_command, normalize_stt, prewarm, stop_speaking
+from core.cancel import is_stop_phrase
 
 enable_dpi_awareness()
 
@@ -149,9 +163,9 @@ def _boot_model() -> None:
             import brain.composer as composer_brain
 
             if composer_brain.enabled():
-                print("Сложные команды: Composer 2.5")
+                print("Все команды: Composer 2.5")
             else:
-                print("Composer выключен — нет CURSOR_API_KEY, сложные команды идут в локальный мозг")
+                print("Composer выключен — нет CURSOR_API_KEY, команды идут в локальный мозг")
         except Exception as exc:
             print("Composer:", exc)
         print("Все системы активны.\n")
@@ -185,9 +199,16 @@ def _recognize(audio) -> str:
     return normalize_stt(alts[0].lower())
 
 
+def _idle(text: str = "") -> None:
+    if _worker_alive():
+        set_voice_state("working", _current)
+    else:
+        set_voice_state("armed", text)
+
+
 def _process_voice(raw: str) -> bool:
     if not raw:
-        set_voice_state("armed", "не разобрал")
+        _idle("не разобрал")
         return False
     print("Услышал:", raw)
     hit, stripped = extract_wake_command(raw, _wake_words())
@@ -195,34 +216,101 @@ def _process_voice(raw: str) -> bool:
     if hit:
         command = stripped
     if not command:
-        set_voice_state("armed", "не разобрал")
+        _idle("не разобрал")
         return False
 
     print("Команда:", command)
     push_event("you", command)
-    set_voice_state("working", command)
-    result = execute_locked(command)
+    if _worker_alive():
+        if is_stop_phrase(command):
+            print("Стоп во время команды")
+            stop_current()
+            set_voice_state("working", "останавливаю")
+        else:
+            push_event("bot", "занят. скажи «стоп», чтобы прервать")
+            _idle()
+        return False
+    if is_stop_phrase(command):
+        stop_speaking()
+    _start_worker(command)
+    return False
+
+
+_worker: "threading.Thread | None" = None
+_current = ""
+
+
+def _worker_alive() -> bool:
+    return (_worker is not None and _worker.is_alive()) or is_busy()
+
+
+def _grab_selection(command: str) -> None:
+    from desktop import selection
+
+    selection.set_current(None)
+    if not selection.mentions_selection(command):
+        return
+    try:
+        sel = selection.capture()
+    except Exception as exc:
+        print("Выделение:", exc)
+        return
+    if sel is None:
+        print("Выделение: ничего не выделено")
+        return
+    selection.set_current(sel)
+    if sel.paths:
+        print("Выделение, пути:", sel.paths[:5])
+        push_event("sys", "выделено: " + ", ".join(Path(p).name for p in sel.paths[:5]))
+    else:
+        print(f"Выделение, текст: {len(sel.text)} символов")
+        push_event("sys", f"выделено: текст, {len(sel.text)} символов")
+
+
+def _run_command(command: str) -> None:
+    from core import cancel
+    from desktop import selection
+
+    cancel.clear()
+    try:
+        _grab_selection(command)
+        result = execute_locked(command)
+    except cancel.Cancelled:
+        result = "остановил"
+    except Exception as exc:
+        result = f"не вышло: {exc}"
+    finally:
+        selection.set_current(None)
     print(result)
     push_event("bot", result)
-    return True
+    set_voice_state("armed")
+
+
+def _start_worker(command: str) -> None:
+    global _worker, _current
+    _current = command
+    set_voice_state("working", command)
+    _worker = threading.Thread(target=_run_command, args=(command,), daemon=True, name="jarvis-command")
+    _worker.start()
 
 
 def _record_hold(source) -> "sr.AudioData | None":
-    """Пишет звук, пока Esc зажат. Короткий тап возвращает None и проходит в окно."""
+    """Пишет звук, пока PTT зажат. Короткий тап Esc проходит в окно, Scroll Lock — нет."""
     tap_sec = float(get("voice.ptt_tap_sec", 0.28))
     gen = esc_generation()
     frames: list[bytes] = []
     started = time.monotonic()
     announced = False
-    print("Esc зажат, пишу")
+    print(f"{ptt_label()} зажат, пишу")
     while esc_down().is_set() and esc_generation() == gen:
         if not announced and time.monotonic() - started >= tap_sec:
             set_voice_state("listening")
             announced = True
         frames.append(source.stream.read(source.CHUNK))
     if time.monotonic() - started < tap_sec:
-        set_voice_state("armed")
-        tap_escape()
+        _idle()
+        if ptt_pass_through():
+            tap_escape()
         return None
     if not frames:
         return None
@@ -231,11 +319,12 @@ def _record_hold(source) -> "sr.AudioData | None":
 
 def _ptt_loop() -> None:
     if not install_escape_hook():
-        set_voice_state("error", "не смог перехватить Esc")
+        set_voice_state("error", f"не смог перехватить {ptt_label()}")
         wait_shutdown()
         return
-    print("Голос: зажми Esc и говори, отпусти — команда уйдёт. Короткий Esc как обычно.")
-    set_voice_state("armed")
+    key = ptt_label()
+    print(f"Голос: зажми {key} и говори, отпусти — команда уйдёт.")
+    set_voice_state("armed", f"{key} — говори")
     seen = 0
     while True:
         try:
@@ -247,7 +336,8 @@ def _ptt_loop() -> None:
                     if not esc_down().is_set() and esc_generation() != seen:
                         seen = esc_generation()
                         if esc_held() < float(get("voice.ptt_tap_sec", 0.28)):
-                            tap_escape()
+                            if ptt_pass_through():
+                                tap_escape()
                     esc_down().wait()
                     gen = esc_generation()
                     if gen == seen or not esc_down().is_set():
@@ -266,10 +356,9 @@ def _ptt_loop() -> None:
                         print("Распознавание недоступно:", exc)
                         set_voice_state("error", "нет связи с распознаванием речи")
                         time.sleep(1)
-                        set_voice_state("armed")
+                        _idle()
                         continue
-                    if _process_voice(text):
-                        set_voice_state("armed")
+                    _process_voice(text)
         except Exception as exc:
             print("Микрофон:", repr(exc))
             set_voice_state("error", "микрофон отвалился, переподключаю")
