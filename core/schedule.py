@@ -28,14 +28,16 @@ def _parse_at(at: str, now: datetime) -> datetime:
     return when if when > now else when + timedelta(days=1)
 
 
-def add(prompt: str, *, at: str = "", in_minutes: float = 0, every_minutes: float = 0) -> str:
+def add(prompt: str, *, at: str = "", in_minutes: float = 0, every_minutes: float = 0,
+        asked: datetime | None = None) -> str:
+    """asked — когда пользователь попросил: модель считает at от этой минуты, а отвечает позже."""
     prompt = prompt.strip()
     if not prompt:
         return "пустая задача"
     now = datetime.now()
     every = max(MIN_EVERY, float(every_minutes)) if every_minutes else 0
     if at:
-        when = _parse_at(at, now)
+        when = _parse_at(at, asked or now)
     elif in_minutes or every:
         when = now + timedelta(minutes=float(in_minutes or every))
     else:

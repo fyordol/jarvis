@@ -69,6 +69,11 @@ class Schedule(TempHome):
         schedule.add("x", at=f"{earlier:%H:%M}")
         self.assertGreater(memory.load()["jobs"][0]["next"], datetime.now().timestamp() + 3600)
 
+    def test_slow_model_does_not_push_reminder_to_tomorrow(self):
+        asked = datetime.now() - timedelta(minutes=2)
+        schedule.add("x", at=f"{asked + timedelta(minutes=1):%H:%M}", asked=asked)
+        self.assertEqual(schedule.pop_due()["prompt"], "x")
+
 
 class Watch(TempHome):
     def test_reports_finished_file_once(self):

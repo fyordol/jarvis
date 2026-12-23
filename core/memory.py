@@ -12,7 +12,6 @@ SEED_NOTES = [
     "Браузер пользователя — Яндекс Браузер.",
     "Город — Мытищи.",
     "Электронный дневник с домашними заданиями: https://authedu.mosreg.ru/diary/homeworks/homeworks",
-    "Решения домашки и черновики клади в Documents/Jarvis и показывай слева.",
 ]
 
 _lock = threading.RLock()

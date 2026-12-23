@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
@@ -34,6 +35,7 @@ class Turn:
     grid: bool = False
     messaging: bool = False
     background: bool = False
+    started: datetime | None = None
     switcher: bool = False
     frame: tuple[int, int] = (1000, 1000)
     screen: tuple[int, int] = (1000, 1000)
@@ -47,7 +49,7 @@ def begin_turn(command: str, *, grid: bool, background: bool = False) -> None:
     global turn
     low = f" {command.lower()} "
     messaging = any(m in low for m in MESSENGERS) and any(v in low for v in SEND_WORDS)
-    turn = Turn(grid=grid, messaging=messaging, background=background)
+    turn = Turn(grid=grid, messaging=messaging, background=background, started=datetime.now())
 
 
 @dataclass
@@ -329,11 +331,13 @@ def forget(query: str) -> str:
 
 
 @tool("Напомнить или сделать позже, в том числе повторять («следи за…», «каждый час проверяй»)",
-      required="task", task=("string", "что сделать, полной фразой со всеми деталями"),
-      at=("string", "ЧЧ:ММ или ГГГГ-ММ-ДД ЧЧ:ММ"), in_minutes=("number", "через сколько минут"),
+      required="task", task=("string", "что сделать, только из слов пользователя; тему не выдумывать"),
+      at=("string", "время по часам: ЧЧ:ММ или ГГГГ-ММ-ДД ЧЧ:ММ"),
+      in_minutes=("number", "для «через …»: сколько минут от этого момента"),
       every_minutes=("number", "повторять каждые N минут"))
 def schedule_(task: str, at: str = "", in_minutes: float = 0, every_minutes: float = 0) -> str:
-    return schedule.add(str(task), at=str(at), in_minutes=in_minutes, every_minutes=every_minutes)
+    return schedule.add(str(task), at=str(at), in_minutes=in_minutes, every_minutes=every_minutes,
+                        asked=turn.started)
 
 
 @tool("Отменить запланированное", required="id", id=("string", "id из списка фоновых задач"))
