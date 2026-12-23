@@ -85,6 +85,17 @@ class Watch(TempHome):
         self.assertEqual([p.name for p in watch.poll(seen, [folder])], ["билеты.pdf"])
         self.assertEqual(watch.poll(seen, [folder]), [])
 
+    def test_reports_a_file_downloaded_again(self):
+        folder = self.home / "Downloads"
+        seen: dict = {}
+        ticket = folder / "билеты.pdf"
+        for _ in range(2):
+            ticket.write_text("x")
+            watch.poll(seen, [folder])
+            self.assertEqual([p.name for p in watch.poll(seen, [folder])], ["билеты.pdf"])
+            ticket.unlink()
+            watch.poll(seen, [folder])
+
     def test_interesting_files(self):
         self.assertTrue(watch.is_interesting(Path("x.docx")))
         self.assertTrue(watch.is_interesting(Path("Ticket_5.jpg")))

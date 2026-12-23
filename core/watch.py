@@ -38,16 +38,20 @@ def _files(folder: Path) -> dict[str, int]:
 def poll(seen: dict[str, int], dirs: list[Path]) -> list[Path]:
     """Новые файлы, чей размер не менялся между двумя опросами."""
     fresh: list[Path] = []
+    present: dict[str, int] = {}
     for folder in dirs:
-        for key, size in _files(folder).items():
-            old = seen.get(key)
-            if old == -1:
-                continue
-            if old == size and size > 0:
-                fresh.append(Path(key))
-                seen[key] = -1
-            else:
-                seen[key] = size
+        present.update(_files(folder))
+    for key in seen.keys() - present.keys():
+        del seen[key]
+    for key, size in present.items():
+        old = seen.get(key)
+        if old == -1:
+            continue
+        if old == size and size > 0:
+            fresh.append(Path(key))
+            seen[key] = -1
+        else:
+            seen[key] = size
     return fresh
 
 
