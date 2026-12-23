@@ -69,6 +69,9 @@ homework:
   diary_url: "https://authedu.mosreg.ru/diary/homeworks/homeworks"
   use_diary: true
   diary_wait_sec: 5
+  watch: true
+  watch_sec: 1800
+  watch_start_sec: 600
   grade: ""
   output_dir: ""
   folders: []
@@ -90,8 +93,9 @@ voice:
   require_wake_word: false
   ptt_key: scrolllock
   ptt_tap_sec: 0.28
-  tts_enabled: false
-  tts_engines: ["silero", "piper", "edge", "pyttsx3"]
+  stop_key: pause
+  tts_enabled: true
+  tts_engines: ["silero", "piper", "pyttsx3", "edge"]
   silero_model: "silero_v4_ru.pt"
   silero_speaker: "aidar"
   silero_threads: 4
@@ -159,6 +163,13 @@ downloads:
   poll_sec: 2
   remember: 80
   folder: ""
+  telegram: true
+  telegram_folders: []
+  announce_exts: ["pdf", "docx"]
+
+exam:
+  remind_hours: 24
+  poll_sec: 900
 
 terminal:
   enabled: true

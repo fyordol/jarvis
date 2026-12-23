@@ -185,8 +185,10 @@ def _run_known_step(step: str) -> str:
 
     m = WAIT_RE.match(step)
     if m:
+        from core import cancel
+
         sec = float(m.group("sec").replace(",", "."))
-        time.sleep(min(max(sec, 0.0), 5.0))
+        cancel.sleep(min(max(sec, 0.0), 30.0))
         return f"Подождал {sec} с"
 
     m = HOTKEY_RE.match(step)
@@ -236,7 +238,10 @@ def run_plan(steps: list[str], *, plan_id: str = "", goal: str = "") -> dict[str
         set_stage = lambda *_a, **_k: None
     n = max(1, len([s for s in steps if str(s).strip()]))
     i = 0
+    from core import cancel
+
     for step in steps:
+        cancel.check()
         step = step.strip()
         if not step:
             continue

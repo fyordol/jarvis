@@ -254,11 +254,16 @@ def _skill_kind(cmd: str) -> Optional[str]:
     try:
         from skills.code import is_code_command
         from skills.downloads import is_downloads_command
+        from skills.exam import is_exam_command, is_ticket_draft_command
         from skills.fetch import is_fetch_command
         from skills.files import is_file_view_command, is_find_file_command
         from skills.patch import is_patch_command
         from desktop.click_path import is_click_command
 
+        if is_ticket_draft_command(cmd):
+            return "ticket"
+        if is_exam_command(cmd):
+            return "exam"
         if is_code_command(cmd):
             return "code"
         if is_patch_command(cmd):

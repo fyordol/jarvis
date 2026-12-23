@@ -25,6 +25,9 @@ FOLDER_ALIASES = {
     "документах": Path.home() / "Documents",
     "загрузки": Path.home() / "Downloads",
     "загрузках": Path.home() / "Downloads",
+    "телеграм": Path.home() / "Downloads" / "Telegram Desktop",
+    "телеграме": Path.home() / "Downloads" / "Telegram Desktop",
+    "telegram": Path.home() / "Downloads" / "Telegram Desktop",
     "jarvis": JARVIS_DIR,
     "джарвис": JARVIS_DIR,
     "джарvis": JARVIS_DIR,
@@ -106,12 +109,23 @@ def _resolve_path(raw: str) -> Path:
     return path.resolve()
 
 
+def _allowed_roots() -> list[Path]:
+    roots = list(ALLOWED_ROOTS)
+    try:
+        from skills.downloads import telegram_dirs
+
+        roots.extend(telegram_dirs())
+    except Exception:
+        pass
+    return roots
+
+
 def _is_allowed(path: Path) -> bool:
     try:
         resolved = path.resolve()
     except OSError:
         return False
-    for root in ALLOWED_ROOTS:
+    for root in _allowed_roots():
         try:
             root_resolved = root.resolve()
             if resolved == root_resolved or root_resolved in resolved.parents:
@@ -130,7 +144,10 @@ def _guard(path: Path) -> Optional[str]:
 def cmd_read_file(command: str) -> Optional[str]:
     for prefix in ("прочитай файл ", "прочитай "):
         if command.startswith(prefix):
-            path = _resolve_path(command[len(prefix):])
+            rest = command[len(prefix):].strip()
+            if prefix == "прочитай " and rest.startswith(("страницу", "сайт")):
+                return None
+            path = _resolve_path(rest)
             err = _guard(path)
             if err:
                 return err
@@ -142,6 +159,13 @@ def cmd_read_file(command: str) -> Optional[str]:
                 offer_file(path)
             except Exception:
                 pass
+            if path.suffix.lower() == ".pdf":
+                blob, note = _pdf_pages(path, max_pages=20, max_chars=18000)
+                if not blob.strip():
+                    extra = f" ({note})" if note else ""
+                    return f"Открыл {path.name} слева. Текст из PDF не достал{extra}."
+                tail = f"\n\n({note})" if note else ""
+                return f"Прочитал {path.name}:\n\n{blob.strip()}{tail}"
             return f"Открыл {path.name} слева"
 
 
@@ -201,21 +225,31 @@ def _cheap_text(path: Path, limit: int = 8000) -> str:
         return ""
 
 
-def _pdf_text(path: Path) -> tuple[str, str]:
+def _pdf_pages(path: Path, max_pages: int = 20, max_chars: int = 18000) -> tuple[str, str]:
     try:
         from pypdf import PdfReader
     except ImportError:
         return "", "пропустил PDF (нет pypdf)"
     try:
-        if path.stat().st_size > 8_000_000:
+        if path.stat().st_size > 12_000_000:
             return "", "пропустил большой PDF"
         reader = PdfReader(str(path))
         parts = []
-        for page in reader.pages[:4]:
+        limit = max(1, max_pages)
+        for page in reader.pages[:limit]:
             parts.append(page.extract_text() or "")
-        return "\n".join(parts)[:8000], ""
+        blob = "\n".join(parts)
+        note = ""
+        n = len(reader.pages)
+        if n > limit:
+            note = f"первые {limit} стр. из {n}"
+        return blob[:max_chars], note
     except Exception:
         return "", "не прочитал PDF"
+
+
+def _pdf_text(path: Path) -> tuple[str, str]:
+    return _pdf_pages(path, max_pages=4, max_chars=8000)
 
 
 def _fold(text: str) -> str:
@@ -367,7 +401,12 @@ def is_file_view_command(command: str) -> bool:
     low = (command or "").strip().lower()
     if low.startswith(("прочитай страницу", "прочитай сайт")):
         return False
-    return low.startswith(("прочитай файл ", "открой файл "))
+    if low.startswith(("прочитай файл ", "открой файл ")):
+        return True
+    if low.startswith("прочитай "):
+        rest = low[len("прочитай "):]
+        return any(mark in rest for mark in (".pdf", ".md", ".txt", ".docx", "\\", "/", ":"))
+    return False
 
 
 def cmd_find_file(command: str) -> Optional[str]:

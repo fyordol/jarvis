@@ -117,6 +117,8 @@ def publish_result(result: str) -> str:
     raw = result or ""
     for p in extract_paths(raw):
         offer_file(p)
+    if raw.startswith("Прочитал "):
+        return raw
     if looks_like_document(raw):
         first = next((ln.strip() for ln in raw.splitlines() if ln.strip()), "ответ")
         if first.startswith("#"):

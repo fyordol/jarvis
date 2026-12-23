@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import threading
 import time
 import zipfile
 from dataclasses import dataclass, field
@@ -598,3 +599,71 @@ def try_homework(command: str) -> Optional[str]:
     if not is_homework_command(command):
         return None
     return run_homework(command)
+
+
+def homework_fingerprint(tasks: list[HomeworkTask]) -> list[str]:
+    keys = []
+    seen: set[str] = set()
+    for task in tasks:
+        key = f"{task.subject}|{task.task.strip()[:240]}"
+        if key in seen:
+            continue
+        seen.add(key)
+        keys.append(key)
+    return keys
+
+
+def remember_diary(tasks: list[HomeworkTask], *, silent: bool = False) -> Optional[str]:
+    from core.memory import _load_data, _save_data
+
+    data = _load_data()
+    state = data.get("diary_watch") if isinstance(data.get("diary_watch"), dict) else {}
+    keys = homework_fingerprint(tasks)
+    old = list(state.get("keys") or [])
+    primed = bool(state.get("primed"))
+    data["diary_watch"] = {
+        "keys": keys,
+        "primed": True,
+        "at": datetime.now().isoformat(timespec="minutes"),
+    }
+    _save_data(data)
+    if silent or not primed:
+        return None
+    fresh = [k for k in keys if k not in set(old)]
+    if not fresh:
+        return None
+    shown = "; ".join(item.replace("|", ": ", 1)[:140] for item in fresh[:6])
+    return f"Новое ДЗ в дневнике: {shown}"
+
+
+def start_diary_watcher() -> None:
+    if not get("homework.watch", True):
+        return
+
+    def loop() -> None:
+        delay = max(30, int(get("homework.watch_start_sec", 90)))
+        time.sleep(delay)
+        first = True
+        while True:
+            try:
+                from ui.app import is_busy
+
+                if not is_busy():
+                    req = HomeworkRequest(
+                        mode="show",
+                        source="diary",
+                        day=_skip_sunday(date.today() + timedelta(days=1)),
+                    )
+                    tasks, _note = collect_tasks(req)
+                    msg = remember_diary(tasks, silent=first)
+                    first = False
+                    if msg:
+                        from ui.app import nudge
+
+                        nudge(msg)
+            except Exception as exc:
+                print("Дневник:", exc)
+            time.sleep(max(120, int(get("homework.watch_sec", 1800))))
+
+    threading.Thread(target=loop, daemon=True, name="jarvis-diary").start()
+    print("Дневник: скажу, когда появится новое ДЗ")

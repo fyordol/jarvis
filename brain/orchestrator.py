@@ -214,7 +214,10 @@ def _fast_path(command: str, *, execute_simple_fn, run_steps_fn) -> Optional[str
             from skills.homework import run_homework
 
             return run_homework(routed.steps[0])
-        if routed.kind in ("code", "patch", "fetch", "click", "downloads", "filesearch", "file", "single", "macro"):
+        if routed.kind in (
+            "code", "patch", "fetch", "click", "downloads", "filesearch",
+            "file", "exam", "ticket", "single", "macro",
+        ):
             result = execute_simple_fn(routed.steps[0])
             print(f"Локально: {time.perf_counter() - started:.2f} с")
             if result is None:

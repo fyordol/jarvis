@@ -100,6 +100,7 @@ from control.keyboard import (
     install_escape_hook,
     ptt_label,
     ptt_pass_through,
+    stop_label,
     tap_escape,
 )
 from voice.tts import extract_wake_command, normalize_stt, prewarm, stop_speaking
@@ -116,6 +117,11 @@ else:
 
 ensure_launcher()
 prewarm()
+if install_escape_hook():
+    print(f"Голос: зажми {ptt_label()} и говори")
+    print(f"Стоп плана: {stop_label()}")
+else:
+    print("Не перехватил клавиши PTT/стоп")
 
 
 def _pick_mic() -> "sr.Microphone | None":

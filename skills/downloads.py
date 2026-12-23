@@ -24,6 +24,116 @@ def downloads_dir() -> Path:
     return Path.home() / "Downloads"
 
 
+def telegram_dirs() -> list[Path]:
+    home = Path.home()
+    cands = [
+        home / "Downloads" / "Telegram Desktop",
+        home / "Documents" / "Telegram Desktop",
+    ]
+    extra = get("downloads.telegram_folders", [])
+    if isinstance(extra, list):
+        cands.extend(Path(str(p)) for p in extra if str(p).strip())
+    seen: set[str] = set()
+    out: list[Path] = []
+    for folder in cands:
+        try:
+            if not folder.is_dir():
+                continue
+            key = str(folder.resolve()).lower()
+        except OSError:
+            continue
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(folder)
+    return out
+
+
+def watch_folders() -> list[Path]:
+    folders = [downloads_dir()]
+    if get("downloads.telegram", True):
+        folders.extend(telegram_dirs())
+    extra = get("downloads.folders", [])
+    if isinstance(extra, list):
+        folders.extend(Path(str(p)) for p in extra if str(p).strip())
+    seen: set[str] = set()
+    out: list[Path] = []
+    for folder in folders:
+        try:
+            if not folder.is_dir():
+                continue
+            key = str(folder.resolve()).lower()
+        except OSError:
+            continue
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(folder)
+    return out
+
+
+def _announce_exts() -> set[str]:
+    raw = get("downloads.announce_exts", ["pdf", "docx"])
+    if isinstance(raw, str):
+        raw = [raw]
+    out = set()
+    if isinstance(raw, list):
+        for item in raw:
+            ext = str(item).strip().lower().lstrip(".")
+            if ext:
+                out.add("." + ext)
+    return out or {".pdf", ".docx"}
+
+
+def format_announce(item: dict) -> Optional[str]:
+    name = str(item.get("name") or "")
+    ext = Path(name).suffix.lower()
+    try:
+        from skills.exam import is_ticket_filename, notice_ticket
+
+        if is_ticket_filename(name):
+            return notice_ticket(item)
+    except Exception:
+        pass
+    low = name.lower()
+    hw = any(bit in low for bit in ("дз", "домашк", "homework", "_hw", " hw"))
+    if ext in _announce_exts():
+        where = "скачался"
+        path = str(item.get("path") or "")
+        if "telegram" in path.lower():
+            where = "файл из телеграма"
+        if hw:
+            return f"Похоже новое ДЗ: {name} ({where}). Открыл слева."
+        return f"Скачался {name}. Открыл слева."
+    if hw:
+        return f"Похоже новое ДЗ: {name}. Открыл слева."
+    return None
+
+
+def handle_fresh(items: list[dict]) -> list[str]:
+    notes: list[str] = []
+    for item in items:
+        msg = format_announce(item)
+        if not msg:
+            continue
+        notes.append(msg)
+        path = Path(item.get("path") or "")
+        if path.is_file():
+            try:
+                from ui.pane import offer_file
+
+                offer_file(path)
+            except Exception:
+                pass
+        try:
+            from ui.app import nudge
+
+            nudge(msg)
+        except Exception:
+            print(msg)
+    return notes
+
+
 def _cap() -> int:
     return max(10, int(get("downloads.remember", 80)))
 
@@ -151,7 +261,12 @@ def poll_once(folder: Optional[Path] = None) -> list[dict]:
 
 
 def recent_downloads(limit: int = 15) -> list[dict]:
-    poll_once()
+    with _LOCK:
+        primed = bool(_seen)
+    if not primed:
+        snapshot()
+    else:
+        poll_once()
     with _LOCK:
         return list(_recent[: max(1, limit)])
 
@@ -227,13 +342,21 @@ def start_downloads_watcher() -> None:
         return
     _started = True
     _load_persisted()
-    n = snapshot()
-    print(f"Слежу за загрузками: {downloads_dir()} ({n} уже было)")
+    n = 0
+    folders = watch_folders()
+    for folder in folders:
+        n += snapshot(folder)
+    shown = ", ".join(str(f) for f in folders) or str(downloads_dir())
+    print(f"Слежу за загрузками: {shown} ({n} уже было)")
 
     def loop() -> None:
         while True:
             try:
-                poll_once()
+                fresh: list[dict] = []
+                for folder in watch_folders():
+                    fresh.extend(poll_once(folder))
+                if fresh:
+                    handle_fresh(fresh)
             except Exception as exc:
                 print("Загрузки:", exc)
             time.sleep(_poll_sec())

@@ -9,7 +9,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from brain.router import route
-from control.keyboard import VK_SCROLL, ptt_label, ptt_vk
+from control.keyboard import VK_PAUSE, VK_SCROLL, ptt_label, ptt_vk, stop_label, stop_vk
 from desktop.commands import execute
 
 
@@ -17,6 +17,11 @@ class PttTests(unittest.TestCase):
     def test_scroll_lock(self):
         self.assertEqual(ptt_vk(), VK_SCROLL)
         self.assertEqual(ptt_label(), "scroll lock")
+
+    def test_stop_is_pause(self):
+        self.assertEqual(stop_vk(), VK_PAUSE)
+        self.assertEqual(stop_label(), "pause")
+        self.assertNotEqual(stop_vk(), ptt_vk())
 
 
 class LadderTests(unittest.TestCase):

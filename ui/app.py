@@ -61,6 +61,16 @@ def push_event(role: str, text: str) -> None:
         del _events[:-100]
 
 
+def nudge(text: str, *, say: bool = True) -> None:
+    """Короткое сообщение в чат без команды: загрузка, ДЗ, напоминание."""
+    push_event("bot", text)
+    if say:
+        try:
+            speak(text)
+        except Exception:
+            pass
+
+
 def set_voice_state(state: str, text: str = "") -> None:
     _voice["state"] = state
     _voice["text"] = text
@@ -322,7 +332,8 @@ class _Handler(BaseHTTPRequestHandler):
             from ui.pane import snapshot as files_snapshot
             from ui.stage import snapshot as stage_snapshot
 
-            from control.keyboard import ptt_label
+            from control.keyboard import ptt_label, stop_label
+            from voice.tts import is_speaking, last_spoken
 
             self._json(200, {
                 "ok": True,
@@ -335,6 +346,9 @@ class _Handler(BaseHTTPRequestHandler):
                 "stage": stage_snapshot(),
                 "files": files_snapshot(),
                 "ptt": ptt_label(),
+                "stop": stop_label(),
+                "tts": last_spoken(),
+                "speaking": is_speaking(),
             })
             return
         if parsed.path == "/api/events":
@@ -345,7 +359,8 @@ class _Handler(BaseHTTPRequestHandler):
             from ui.pane import snapshot as files_snapshot
             from ui.stage import snapshot as stage_snapshot
 
-            from control.keyboard import ptt_label
+            from control.keyboard import ptt_label, stop_label
+            from voice.tts import is_speaking, last_spoken
 
             self._json(200, {
                 "ok": True,
@@ -356,6 +371,9 @@ class _Handler(BaseHTTPRequestHandler):
                 "busy": _busy,
                 "files": files_snapshot(),
                 "ptt": ptt_label(),
+                "stop": stop_label(),
+                "tts": last_spoken(),
+                "speaking": is_speaking(),
             })
             return
         if parsed.path == "/api/preview":
@@ -462,6 +480,18 @@ def start_ui_server() -> str:
         start_downloads_watcher()
     except Exception as exc:
         print("Загрузки:", exc)
+    try:
+        from skills.exam import start_exam_watcher
+
+        start_exam_watcher()
+    except Exception as exc:
+        print("Экзамен:", exc)
+    try:
+        from skills.homework import start_diary_watcher
+
+        start_diary_watcher()
+    except Exception as exc:
+        print("Дневник:", exc)
     return f"http://{host}:{port}/"
 
 
