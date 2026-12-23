@@ -285,8 +285,8 @@ def announce(text: str) -> None:
     speak(text)
 
 
-def run_scheduled(task: str) -> None:
-    reply = _locked(f"по расписанию: {task}", lambda: agent.run_job(task))
+def run_scheduled(task: str, do: bool) -> None:
+    reply = _locked(f"по расписанию: {task}", lambda: agent.run_job(task, do))
     if reply:
         announce(reply)
 

@@ -1,4 +1,4 @@
-"""Напоминания и повторяющиеся задачи. Задача — это просто просьба агенту на потом."""
+"""Напоминания и отложенные задачи. Напоминание показывается само, задачу в нужный момент выполняет агент."""
 from __future__ import annotations
 
 import threading
@@ -29,7 +29,7 @@ def _parse_at(at: str, now: datetime) -> datetime:
 
 
 def add(prompt: str, *, at: str = "", in_minutes: float = 0, every_minutes: float = 0,
-        asked: datetime | None = None) -> str:
+        asked: datetime | None = None, do: bool = False) -> str:
     """asked — когда пользователь попросил: модель считает at от этой минуты, а отвечает позже."""
     prompt = prompt.strip()
     if not prompt:
@@ -42,7 +42,8 @@ def add(prompt: str, *, at: str = "", in_minutes: float = 0, every_minutes: floa
         when = now + timedelta(minutes=float(in_minutes or every))
     else:
         return "не запланировал: нужно at, in_minutes или every_minutes"
-    job = {"id": uuid.uuid4().hex[:6], "prompt": prompt, "next": when.timestamp(), "every": every}
+    job = {"id": uuid.uuid4().hex[:6], "prompt": prompt, "next": when.timestamp(), "every": every,
+           "do": bool(do or every)}
     memory.update(lambda data: data["jobs"].append(job))
     repeat = f", дальше каждые {every:g} мин" if every else ""
     return f"запланировал {job['id']} на {when:%d.%m %H:%M}{repeat}"
@@ -88,7 +89,7 @@ def pop_due(now: float | None = None) -> dict | None:
     return memory.update(change)
 
 
-def start(run_job: Callable[[str], None], is_busy: Callable[[], bool]) -> None:
+def start(run_job: Callable[[str, bool], None], is_busy: Callable[[], bool]) -> None:
     global _started
     if _started:
         return
@@ -101,7 +102,7 @@ def start(run_job: Callable[[str], None], is_busy: Callable[[], bool]) -> None:
                 if not is_busy():
                     job = pop_due()
                     if job:
-                        run_job(job["prompt"])
+                        run_job(job["prompt"], job.get("do", False))
             except Exception as exc:
                 print("Расписание:", exc)
 

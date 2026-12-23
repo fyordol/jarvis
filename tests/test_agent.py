@@ -225,6 +225,17 @@ class Agent(TempHome):
         with mock.patch.object(agent, "_think", return_value="Тихо."):
             self.assertEqual(agent.run_job("проверь дневник"), "")
 
+    def test_reminder_fires_without_the_model(self):
+        with mock.patch.object(agent, "_think") as think:
+            self.assertEqual(agent.run_job("позвонить маме", do=False), "Напоминание: позвонить маме")
+        think.assert_not_called()
+
+    def test_only_tasks_and_repeats_go_back_to_the_agent(self):
+        schedule.add("вода", in_minutes=1)
+        schedule.add("проверь почту", in_minutes=1, do=True)
+        schedule.add("следи за дневником", every_minutes=60)
+        self.assertEqual([j["do"] for j in memory.load()["jobs"]], [False, True, True])
+
     def test_backend_follows_cursor_key(self):
         with mock.patch.object(composer, "api_key", return_value="k"):
             self.assertEqual(agent.backend(), "cursor")

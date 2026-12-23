@@ -77,7 +77,8 @@ def run(command: str, system: str, context: str) -> str:
             results.append(f"{name}: {value}")
 
         if not need_look and (not actions or final or plan.get("done") is not False):
-            return last or (results[-1].split(": ", 1)[-1] if results else "сделал")
+            told = [r for r in results if not r.startswith("say: ")] or results
+            return last or (told[-1].split(": ", 1)[-1] if told else "сделал")
 
         feedback = "Результаты:\n" + "\n".join(results)[:24000] + "\n\nПродолжай. Ответ — JSON."
         _drop_old_images(messages)

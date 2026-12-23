@@ -337,12 +337,13 @@ def forget(query: str) -> str:
       required="task", final=True, task=("string", "что сделать, только из слов пользователя; тему не выдумывать"),
       at=("string", "время по часам: ЧЧ:ММ или ГГГГ-ММ-ДД ЧЧ:ММ"),
       in_minutes=("number", "для «через …»: сколько минут от этого момента"),
-      every_minutes=("number", "повторять каждые N минут"))
-def schedule_(task: str, at: str = "", in_minutes: float = 0, every_minutes: float = 0) -> str:
+      every_minutes=("number", "повторять каждые N минут"),
+      do=("boolean", "true, если в это время надо самому что-то сделать или проверить; для напоминания не ставь"))
+def schedule_(task: str, at: str = "", in_minutes: float = 0, every_minutes: float = 0, do: bool = False) -> str:
     if turn.background:
         return "не планирую заново: это и есть запланированная задача, просто напомни или выполни"
     return schedule.add(str(task), at=str(at), in_minutes=in_minutes, every_minutes=every_minutes,
-                        asked=turn.started)
+                        asked=turn.started, do=str(do).lower() == "true")
 
 
 @tool("Отменить запланированное", required="id", final=True, id=("string", "id из списка фоновых задач"))
