@@ -11,12 +11,14 @@ from pathlib import Path
 from typing import Optional
 from urllib.parse import parse_qs, unquote, urlparse
 
-from ui.bus import INBOX, RESULT, SCREEN, ingest, process_inbox, start_bus_watcher
-from desktop.commands import execute
+from brain import agent
+from core import cancel, schedule, watch
 from core.config import get
 from core.paths import REPO_ROOT, WEB_DIR
-from skills.search import open_app_window
-from voice.tts import extract_wake_command, normalize_stt, speak
+from desktop.apps import open_app_window
+from ui import pane
+from ui.bus import INBOX, RESULT, SCREEN, ingest, process_inbox, start_bus_watcher
+from voice.tts import extract_wake_command, is_speaking, normalize_stt, speak, stop_speaking
 
 ICON_PATH = WEB_DIR / "jarvis.ico"
 VBS_PATH = REPO_ROOT / "Jarvis.vbs"
@@ -59,16 +61,6 @@ def push_event(role: str, text: str) -> None:
         _event_seq += 1
         _events.append({"id": _event_seq, "role": role, "text": str(text)})
         del _events[:-100]
-
-
-def nudge(text: str, *, say: bool = True) -> None:
-    """Короткое сообщение в чат без команды: загрузка, ДЗ, напоминание."""
-    push_event("bot", text)
-    if say:
-        try:
-            speak(text)
-        except Exception:
-            pass
 
 
 def set_voice_state(state: str, text: str = "") -> None:
@@ -184,6 +176,14 @@ def _write_shortcut(lnk: Path) -> None:
     )
 
 
+def model_name() -> str:
+    if agent.backend() == "cursor":
+        return str(get("composer.model", "composer-2.5"))
+    if "127.0.0.1" in str(get("llm.api_url", "")):
+        return str(get("llama.model", "")).replace(".gguf", "")
+    return str(get("llm.model", ""))
+
+
 def open_chrome_app() -> bool:
     if not get("ui.open_window", True):
         return False
@@ -195,8 +195,6 @@ def drain_bus() -> None:
     global _busy
     if not INBOX.is_file():
         return
-    from core import cancel
-
     with _busy_lock:
         if _busy:
             return
@@ -211,12 +209,9 @@ def drain_bus() -> None:
             print("План из шины остановлен по «стоп»")
         finally:
             _busy = False
-            try:
-                from ui.stage import set_stage
+            from ui.stage import set_stage
 
-                set_stage("idle", "")
-            except Exception:
-                pass
+            set_stage("idle", "", done=0, total=0)
 
 
 def is_busy() -> bool:
@@ -224,88 +219,99 @@ def is_busy() -> bool:
 
 
 def stop_current() -> None:
-    from core import cancel
-    from voice.tts import stop_speaking
-
     cancel.request()
     stop_speaking()
 
 
-def execute_locked(text: str) -> str:
+def speak_reply(text: str) -> None:
+    """Ответ вслух, если прямо сейчас не читается что-то длинное по просьбе."""
+    if not is_speaking():
+        speak(text)
+
+
+def _locked(label: str, work) -> str:
     global _busy
-    text = normalize_stt(text or "")
-    found, command = extract_wake_command(text)
-    if found:
-        text = command or text
-    if not text:
-        return ""
-    from core import cancel
+    from ui.stage import begin_command, end_command
 
     with _busy_lock:
         _busy = True
         cancel.clear()
         try:
-            from ui.stage import begin_command, end_command
-
-            begin_command(text)
-            try:
-                from ui.pane import begin_turn
-
-                begin_turn()
-            except Exception:
-                pass
-            result = execute(text)
-            try:
-                from ui.pane import publish_result
-
-                result = publish_result(result)
-            except Exception:
-                pass
+            begin_command(label)
+            pane.begin_turn()
+            result = work()
+            if result:
+                result = pane.publish_result(result)
             end_command(result)
             return result
         except cancel.Cancelled:
-            print("Остановлено по «стоп»:", text)
-            from ui.stage import end_command
-
+            print("Остановлено по «стоп»:", label)
             end_command("остановил")
             return "остановил"
         except Exception:
-            from ui.stage import end_command
-
             end_command("не вышло")
             raise
         finally:
             _busy = False
 
 
-def _run_command(text: str) -> tuple[int, dict]:
+def _clean_command(text: str) -> str:
     text = normalize_stt(text or "")
     found, command = extract_wake_command(text)
-    if found:
-        text = command or text
+    return (command or text) if found else text
+
+
+def execute_locked(text: str) -> str:
+    text = _clean_command(text)
+    if not text:
+        return ""
+    stop_speaking()
+    return _locked(text, lambda: agent.execute(text))
+
+
+def remote_command(text: str) -> str:
+    """Команда из Телеграма: без озвучки, но «стоп» обрывает и его."""
+    if _busy:
+        if cancel.is_stop_phrase(text):
+            stop_current()
+            return "останавливаю"
+        return "занят. напиши «стоп», чтобы прервать"
+    return execute_locked(text)
+
+
+def announce(text: str) -> None:
+    """Jarvis сам пишет и говорит, без команды."""
+    push_event("bot", text)
+    speak(text)
+
+
+def run_scheduled(task: str, do: bool) -> None:
+    reply = _locked(f"по расписанию: {task}", lambda: agent.run_job(task, do))
+    if reply:
+        announce(reply)
+
+
+def on_new_file(path: Path) -> None:
+    if not watch.is_interesting(path):
+        return
+    pane.offer_file(path)
+    where = "Из Телеграма пришло" if "telegram" in str(path.parent).lower() else "Скачалось"
+    announce(f"{where}: {path.name}. Открыл слева.")
+
+
+def _run_command(text: str) -> tuple[int, dict]:
+    text = _clean_command(text)
     if not text:
         return 400, {"ok": False, "error": "Пустая команда"}
     if _busy:
-        from core import cancel
-
         if cancel.is_stop_phrase(text):
             stop_current()
             return 200, {"ok": True, "result": "останавливаю", "command": text}
         return 409, {"ok": False, "error": "занят. скажи «стоп», чтобы прервать"}
     try:
         result = execute_locked(text)
-        try:
-            speak(result)
-        except Exception:
-            pass
-        from ui.pane import snapshot as files_snapshot
-
-        return 200, {
-            "ok": True,
-            "result": str(result),
-            "command": text,
-            "files": files_snapshot(),
-        }
+        speak_reply(result)
+        return 200, {"ok": True, "result": str(result), "command": text, "files": pane.snapshot()}
     except Exception as exc:
         return 500, {"ok": False, "error": str(exc)}
 
@@ -326,14 +332,24 @@ class _Handler(BaseHTTPRequestHandler):
         raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self._send(code, raw, "application/json; charset=utf-8")
 
+    def _trusted(self) -> bool:
+        """Агент умеет запускать код, поэтому чужие сайты из браузера сюда не пускаем."""
+        host, port = ui_host_port()
+        allowed = {f"127.0.0.1:{port}", f"localhost:{port}", f"{host}:{port}"}
+        origin = self.headers.get("Origin")
+        if (self.headers.get("Host") or "") in allowed and (not origin or origin in {f"http://{h}" for h in allowed}):
+            return True
+        self._json(403, {"ok": False, "error": "forbidden"})
+        return False
+
     def do_GET(self) -> None:
+        if not self._trusted():
+            return
         parsed = urlparse(self.path)
         if parsed.path == "/api/status":
-            from ui.pane import snapshot as files_snapshot
             from ui.stage import snapshot as stage_snapshot
 
-            from control.keyboard import ptt_label, stop_label
-            from voice.tts import is_speaking, last_spoken
+            from control.keyboard import ptt_label
 
             self._json(200, {
                 "ok": True,
@@ -341,14 +357,11 @@ class _Handler(BaseHTTPRequestHandler):
                 "model_error": _model_error,
                 "busy": _busy,
                 "bus": INBOX.is_file() or RESULT.is_file(),
-                "model": str(get("llama.model", "")).replace(".gguf", ""),
+                "model": model_name(),
                 "voice": _voice,
                 "stage": stage_snapshot(),
-                "files": files_snapshot(),
+                "files": pane.snapshot(),
                 "ptt": ptt_label(),
-                "stop": stop_label(),
-                "tts": last_spoken(),
-                "speaking": is_speaking(),
             })
             return
         if parsed.path == "/api/events":
@@ -356,11 +369,9 @@ class _Handler(BaseHTTPRequestHandler):
                 since = int(parse_qs(parsed.query).get("since", ["0"])[0])
             except ValueError:
                 since = 0
-            from ui.pane import snapshot as files_snapshot
             from ui.stage import snapshot as stage_snapshot
 
-            from control.keyboard import ptt_label, stop_label
-            from voice.tts import is_speaking, last_spoken
+            from control.keyboard import ptt_label
 
             self._json(200, {
                 "ok": True,
@@ -369,20 +380,15 @@ class _Handler(BaseHTTPRequestHandler):
                 "last": _event_seq,
                 "stage": stage_snapshot(),
                 "busy": _busy,
-                "files": files_snapshot(),
+                "files": pane.snapshot(),
                 "ptt": ptt_label(),
-                "stop": stop_label(),
-                "tts": last_spoken(),
-                "speaking": is_speaking(),
             })
             return
         if parsed.path == "/api/preview":
             qs = parse_qs(parsed.query)
             path = unquote((qs.get("path") or [""])[0])
             file_id = (qs.get("id") or [""])[0]
-            from ui.pane import preview_payload
-
-            code, body, ctype = preview_payload(path, file_id)
+            code, body, ctype = pane.preview_payload(path, file_id)
             if ctype == "json" or isinstance(body, dict):
                 self._json(code, body if isinstance(body, dict) else {"ok": False})
                 return
@@ -407,6 +413,8 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         global _busy
+        if not self._trusted():
+            return
         parsed = urlparse(self.path)
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length) if length else b"{}"
@@ -414,6 +422,10 @@ class _Handler(BaseHTTPRequestHandler):
             data = json.loads(raw.decode("utf-8") or "{}")
         except json.JSONDecodeError:
             data = {}
+        if parsed.path == "/api/file":
+            code, payload = pane.save_text(str(data.get("id") or ""), data.get("text"))
+            self._json(code, payload)
+            return
         if parsed.path == "/api/command":
             code, payload = _run_command(str(data.get("text") or ""))
             self._json(code, payload)
@@ -424,8 +436,6 @@ class _Handler(BaseHTTPRequestHandler):
                     self._json(409, {"ok": False, "error": "Уже выполняю другую команду"})
                     return
                 _busy = True
-                from core import cancel
-
                 cancel.clear()
                 try:
                     payload = ingest(data)
@@ -474,24 +484,8 @@ def start_ui_server() -> str:
     thread = threading.Thread(target=_httpd.serve_forever, daemon=True)
     thread.start()
     start_bus_watcher(drain_bus)
-    try:
-        from skills.downloads import start_downloads_watcher
-
-        start_downloads_watcher()
-    except Exception as exc:
-        print("Загрузки:", exc)
-    try:
-        from skills.exam import start_exam_watcher
-
-        start_exam_watcher()
-    except Exception as exc:
-        print("Экзамен:", exc)
-    try:
-        from skills.homework import start_diary_watcher
-
-        start_diary_watcher()
-    except Exception as exc:
-        print("Дневник:", exc)
+    watch.start(on_new_file)
+    schedule.start(run_scheduled, is_busy)
     return f"http://{host}:{port}/"
 
 

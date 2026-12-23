@@ -104,8 +104,6 @@ def write(text: str):
 
 VK_ESCAPE = 0x1B
 VK_SCROLL = 0x91
-VK_PAUSE = 0x13
-VK_F24 = 0x87
 LLKHF_INJECTED = 0x10
 WH_KEYBOARD_LL = 13
 WM_KEYDOWN = 0x0100
@@ -121,7 +119,9 @@ _esc_held = 0.0
 _esc_ignore = 0
 _esc_hook = None
 _esc_proc = None
-_stop_held = False
+_stop_callback = None
+
+STOP_KEYS = {"pause": 0x13, "break": 0x13, "f9": 0x78, "f10": 0x79, "f12": 0x7B, "insert": 0x2D}
 
 
 def _ptt_name() -> str:
@@ -129,6 +129,18 @@ def _ptt_name() -> str:
 
     raw = str(get("voice.ptt_key", "scrolllock") or "scrolllock")
     return raw.lower().replace(" ", "").replace("_", "").replace("-", "")
+
+
+def stop_key_name() -> str:
+    from core.config import get
+
+    name = str(get("voice.stop_key", "pause") or "").lower().strip()
+    return name if name in STOP_KEYS else "pause"
+
+
+def on_stop_key(callback) -> None:
+    global _stop_callback
+    _stop_callback = callback
 
 
 def ptt_vk() -> int:
@@ -145,39 +157,6 @@ def ptt_label() -> str:
 
 def ptt_pass_through() -> bool:
     return ptt_vk() == VK_ESCAPE
-
-
-def stop_vk() -> int:
-    from core.config import get
-
-    raw = str(get("voice.stop_key", "pause") or "pause")
-    name = raw.lower().replace(" ", "").replace("_", "").replace("-", "")
-    if name in ("f24",):
-        return VK_F24
-    if name in ("scrolllock", "scroll") and ptt_vk() != VK_SCROLL:
-        return VK_SCROLL
-    return VK_PAUSE
-
-
-def stop_label() -> str:
-    vk = stop_vk()
-    if vk == VK_F24:
-        return "f24"
-    if vk == VK_SCROLL:
-        return "scroll lock"
-    return "pause"
-
-
-def _fire_stop() -> None:
-    from core.cancel import request
-    from voice.tts import stop_speaking
-
-    request()
-    try:
-        stop_speaking()
-    except Exception:
-        pass
-    print("Стоп-клавиша: обрываю план")
 
 
 def esc_down() -> threading.Event:
@@ -214,7 +193,8 @@ def _esc_set(down: bool) -> None:
 
 
 def install_escape_hook() -> bool:
-    """PTT: удержание включает запись. Esc-тап можно отдать окну; Scroll Lock — нет."""
+    """PTT: удержание включает запись. Esc-тап можно отдать окну; Scroll Lock — нет.
+    Клавиша «стоп» только подслушивается и проходит дальше."""
     global _esc_hook, _esc_proc
     if sys.platform != "win32":
         return False
@@ -225,6 +205,7 @@ def install_escape_hook() -> bool:
         kernel32 = ctypes.windll.kernel32
         kernel32.GetModuleHandleW.restype = ctypes.c_void_p
         vk = ptt_vk()
+        stop_vk = STOP_KEYS[stop_key_name()]
 
         class KBDLL(ctypes.Structure):
             _fields_ = [
@@ -239,18 +220,12 @@ def install_escape_hook() -> bool:
         HOOKPROC = ctypes.WINFUNCTYPE(LRESULT, ctypes.c_int, ctypes.wintypes.WPARAM, ctypes.wintypes.LPARAM)
 
         def _proc(nCode, wParam, lParam):
-            global _esc_ignore, _stop_held
+            global _esc_ignore
             if nCode >= 0:
                 kb = ctypes.cast(lParam, ctypes.POINTER(KBDLL)).contents
-                svk = stop_vk()
-                if svk and kb.vkCode == svk and svk != vk:
-                    if wParam in (WM_KEYDOWN, WM_SYSKEYDOWN):
-                        if not _stop_held:
-                            _stop_held = True
-                            _fire_stop()
-                    elif wParam in (WM_KEYUP, WM_SYSKEYUP):
-                        _stop_held = False
-                    return 1
+                if (kb.vkCode == stop_vk and wParam in (WM_KEYDOWN, WM_SYSKEYDOWN)
+                        and _stop_callback and not kb.flags & LLKHF_INJECTED):
+                    threading.Thread(target=_stop_callback, daemon=True).start()
                 if kb.vkCode == vk:
                     with _esc_guard:
                         passed = _esc_ignore > 0

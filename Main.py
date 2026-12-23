@@ -65,7 +65,7 @@ from core.proc import hide_console
 hide_console()
 _existing = _running_instance_url()
 if _existing:
-    from skills.search import open_app_window
+    from desktop.apps import open_app_window
 
     print("Джарвис уже запущен — открываю его окно")
     open_app_window(_existing)
@@ -75,7 +75,7 @@ import threading
 
 import speech_recognition as sr
 
-from desktop.commands import execute
+from brain import agent
 from core.config import get
 from control.mouse import enable_dpi_awareness
 from ui.remote import start_telegram_bot
@@ -87,9 +87,11 @@ from ui.app import (
     open_chrome_app,
     stop_current,
     push_event,
+    remote_command,
     request_shutdown,
     set_model_ready,
     set_voice_state,
+    speak_reply,
     start_ui_server,
     wait_shutdown,
 )
@@ -98,9 +100,10 @@ from control.keyboard import (
     esc_generation,
     esc_held,
     install_escape_hook,
+    on_stop_key,
     ptt_label,
     ptt_pass_through,
-    stop_label,
+    stop_key_name,
     tap_escape,
 )
 from voice.tts import extract_wake_command, normalize_stt, prewarm, stop_speaking
@@ -117,11 +120,16 @@ else:
 
 ensure_launcher()
 prewarm()
+
+
+def _stop_pressed() -> None:
+    print("Клавиша «стоп»")
+    stop_current()
+
+
+on_stop_key(_stop_pressed)
 if install_escape_hook():
-    print(f"Голос: зажми {ptt_label()} и говори")
-    print(f"Стоп плана: {stop_label()}")
-else:
-    print("Не перехватил клавиши PTT/стоп")
+    print(f"Стоп: клавиша {stop_key_name()}")
 
 
 def _pick_mic() -> "sr.Microphone | None":
@@ -162,27 +170,25 @@ else:
     set_voice_state("armed")
 
 
-def _boot_model() -> None:
-    if start_server():
+def _boot_brain() -> None:
+    if agent.backend() == "cursor":
         set_model_ready(True)
+        print("Мозг: Composer")
         try:
-            import brain.composer as composer_brain
-
-            if composer_brain.enabled():
-                print("Все команды: Composer 2.5")
-            else:
-                print("Composer выключен — нет CURSOR_API_KEY, команды идут в локальный мозг")
+            agent.warm()
         except Exception as exc:
-            print("Composer:", exc)
-        print("Все системы активны.\n")
-    else:
-        set_model_ready(False, "Не удалось запустить модель")
-        print("КРИТИЧЕСКАЯ ОШИБКА: Сервер не запущен. Зрение и ИИ-агент не будут работать!")
+            print("Composer не поднялся:", exc)
+        return
+    if "127.0.0.1" in str(get("llm.api_url", "")) and not start_server():
+        set_model_ready(False, "Не удалось запустить модель. Или впиши CURSOR_API_KEY в .env")
+        return
+    set_model_ready(True)
+    print("Мозг: локальная модель")
 
 
-threading.Thread(target=_boot_model, daemon=True).start()
+threading.Thread(target=_boot_brain, daemon=True).start()
 
-if start_telegram_bot(execute):
+if start_telegram_bot(remote_command):
     print("Telegram remote: активен")
 
 
@@ -202,7 +208,7 @@ def _recognize(audio) -> str:
         alts = [data]
     if not alts:
         return ""
-    return normalize_stt(alts[0].lower())
+    return normalize_stt(alts[0])
 
 
 def _idle(text: str = "") -> None:
@@ -289,6 +295,7 @@ def _run_command(command: str) -> None:
         selection.set_current(None)
     print(result)
     push_event("bot", result)
+    speak_reply(result)
     set_voice_state("armed")
 
 
@@ -310,6 +317,7 @@ def _record_hold(source) -> "sr.AudioData | None":
     print(f"{ptt_label()} зажат, пишу")
     while esc_down().is_set() and esc_generation() == gen:
         if not announced and time.monotonic() - started >= tap_sec:
+            stop_speaking()
             set_voice_state("listening")
             announced = True
         frames.append(source.stream.read(source.CHUNK))
@@ -382,11 +390,6 @@ except KeyboardInterrupt:
     request_shutdown()
 
 finally:
-    try:
-        from brain.composer import close as close_composer
-
-        close_composer()
-    except Exception:
-        pass
+    agent.close()
     stop_server()
     print("Джарвис отключен. До свидания.")

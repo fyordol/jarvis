@@ -16,6 +16,7 @@ logs/
 .mypy_cache/
 
 jarvis_memory.json
+jarvis_memory.tmp
 vision_memory.json
 Screenshot.png
 
