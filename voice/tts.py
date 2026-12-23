@@ -62,6 +62,7 @@ _worker: Optional[threading.Thread] = None
 _worker_lock = threading.Lock()
 _stop = threading.Event()
 _speaking = threading.Event()
+_last_spoken = ""
 _silero = None
 _piper = None
 _pyttsx = None
@@ -69,7 +70,15 @@ _failed_engines: set[str] = set()
 
 
 def normalize_stt(text: str) -> str:
-    text = text.lower().strip()
+    raw = (text or "").strip()
+    try:
+        from skills.registry import keep_case
+
+        if keep_case(raw):
+            return re.sub(r"\s+", " ", raw).strip()
+    except Exception:
+        pass
+    text = raw.lower()
     for pattern, repl in _REPLACEMENTS:
         text = re.sub(pattern, repl, text)
     return re.sub(r"\s+", " ", text).strip()
@@ -417,12 +426,19 @@ def wait_speech(timeout: float = 30.0) -> None:
         time.sleep(0.05)
 
 
+def last_spoken() -> str:
+    return _last_spoken
+
+
 def speak(text: str, *, block: bool = False) -> None:
+    global _last_spoken
     if not _cfg("voice.tts_enabled", True):
         return
     clean = clean_for_speech(text)
     if not clean:
         return
+    _last_spoken = clean
+    print(f"TTS: {clean[:160]}")
     _ensure_worker()
     done = threading.Event()
     _queue.put((clean, done))
@@ -437,7 +453,7 @@ def narrate(text: str) -> None:
 
 
 def prewarm(phrases: tuple[str, ...] = (
-    "Да, слушаю", "Секунду", "Ищу в сети", "Выполняю", "Смотрю на экран", "Готово",
+    "Да", "Секунду", "Ищу", "Делаю", "Смотрю", "Сделал",
 )) -> None:
     """Грузит модель и заранее синтезирует частые фразы, чтобы они звучали мгновенно."""
     if not _cfg("voice.tts_enabled", True):

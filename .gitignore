@@ -1,3 +1,5 @@
+/jarvis/
+
 __pycache__/
 *.py[cod]
 *$py.class
@@ -27,6 +29,8 @@ bus/*.json
 bus/*.jpg
 bus/*.tmp
 bus/scripts/
+hands/shots/*
+!hands/shots/.gitkeep
 bus/tts_cache/
 tts_models/
 !bus/.gitkeep

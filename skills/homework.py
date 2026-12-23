@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import threading
 import time
 import zipfile
 from dataclasses import dataclass, field
@@ -57,7 +58,7 @@ EXTRACT_PROMPT = """Ты читаешь скриншот. Найди на нём
 - Если заданий не видно — {"login_required": false, "tasks": []}.
 - Никакого текста вне JSON."""
 
-SOLVE_PROMPT = """Ты Джарвис — личный репетитор-отличник. Реши домашнее задание школьника полностью и правильно.
+SOLVE_PROMPT = """Ты Джарвис. Реши домашнее задание школьника полностью и правильно, без вступлений и похвал.
 
 Оформление:
 - Каждый номер/упражнение отдельно, подпиши номер.
@@ -65,6 +66,7 @@ SOLVE_PROMPT = """Ты Джарвис — личный репетитор-отл
 - Русский, литература, языки: выполни задание целиком (вставь буквы, разборы, перевод, сочинение) и коротко поясни правило.
 - Перед ответом проверь вычисления.
 - Если задание ссылается на учебник (№ 245, упр. 112, с. 40), а текста задачи нет — напиши «НУЖЕН ТЕКСТ: …» и что именно прислать, затем дай краткий план решения такого типа.
+- Если ниже есть «Поиск в интернете» — опирайся на него (ГДЗ, разборы), но перепроверь и оформите как решение, не копируй мусор.
 - Пиши по-русски, как в аккуратной тетради, без воды."""
 
 
@@ -202,8 +204,10 @@ def _parse_json(answer: str) -> dict:
     if start == -1 or end == -1:
         return {}
     try:
-        data = json.loads(text[start:end + 1])
-    except json.JSONDecodeError:
+        from core.jsonutil import loads_loose
+
+        data = loads_loose(text[start:end + 1])
+    except (json.JSONDecodeError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
 
@@ -455,12 +459,33 @@ def _gdz_hint(task: HomeworkTask) -> str:
     return " ".join(parts)
 
 
+def _web_for_task(task: HomeworkTask) -> str:
+    query = _gdz_hint(task) or f"{task.subject} {task.task[:160]} решение".strip()
+    if not query:
+        return ""
+    try:
+        from brain.qwen import web_search
+
+        found = web_search(query)
+    except Exception as exc:
+        print("ДЗ поиск:", exc)
+        return ""
+    found = (found or "").strip()
+    if not found or found.startswith("ничего"):
+        return ""
+    return found[: int(get("brain.web_chars", 3500))]
+
+
 def solve_task(task: HomeworkTask) -> str:
     grade = get("homework.grade", "")
     header = f"Предмет: {task.subject}."
     if grade:
         header += f" Класс: {grade}."
     text = f"{header}\nЗадание:\n{task.task}"
+    web = _web_for_task(task)
+    if web:
+        text += "\n\nПоиск в интернете (ГДЗ/разборы):\n" + web
+        print(f"ДЗ поиск ок, {len(web)} симв.")
     if task.image_b64:
         content = [
             {"type": "text", "text": text + "\nЗадание также на картинке — учти рисунки и условия с неё."},
@@ -553,9 +578,14 @@ def run_homework(command: str) -> str:
         remember_file(path, "создал")
     except Exception:
         pass
-    os.startfile(path)
+    try:
+        from ui.pane import offer_file
 
-    msg = f"ДЗ готово: {subjects}. Решение открыл — {path.name}"
+        offer_file(path)
+    except Exception:
+        pass
+
+    msg = f"ДЗ готово: {subjects}. Решение слева — {path.name}"
     if gdz_queries and get("homework.open_gdz", True):
         from skills.search import open_platform_search
 
@@ -569,3 +599,71 @@ def try_homework(command: str) -> Optional[str]:
     if not is_homework_command(command):
         return None
     return run_homework(command)
+
+
+def homework_fingerprint(tasks: list[HomeworkTask]) -> list[str]:
+    keys = []
+    seen: set[str] = set()
+    for task in tasks:
+        key = f"{task.subject}|{task.task.strip()[:240]}"
+        if key in seen:
+            continue
+        seen.add(key)
+        keys.append(key)
+    return keys
+
+
+def remember_diary(tasks: list[HomeworkTask], *, silent: bool = False) -> Optional[str]:
+    from core.memory import _load_data, _save_data
+
+    data = _load_data()
+    state = data.get("diary_watch") if isinstance(data.get("diary_watch"), dict) else {}
+    keys = homework_fingerprint(tasks)
+    old = list(state.get("keys") or [])
+    primed = bool(state.get("primed"))
+    data["diary_watch"] = {
+        "keys": keys,
+        "primed": True,
+        "at": datetime.now().isoformat(timespec="minutes"),
+    }
+    _save_data(data)
+    if silent or not primed:
+        return None
+    fresh = [k for k in keys if k not in set(old)]
+    if not fresh:
+        return None
+    shown = "; ".join(item.replace("|", ": ", 1)[:140] for item in fresh[:6])
+    return f"Новое ДЗ в дневнике: {shown}"
+
+
+def start_diary_watcher() -> None:
+    if not get("homework.watch", True):
+        return
+
+    def loop() -> None:
+        delay = max(30, int(get("homework.watch_start_sec", 90)))
+        time.sleep(delay)
+        first = True
+        while True:
+            try:
+                from ui.app import is_busy
+
+                if not is_busy():
+                    req = HomeworkRequest(
+                        mode="show",
+                        source="diary",
+                        day=_skip_sunday(date.today() + timedelta(days=1)),
+                    )
+                    tasks, _note = collect_tasks(req)
+                    msg = remember_diary(tasks, silent=first)
+                    first = False
+                    if msg:
+                        from ui.app import nudge
+
+                        nudge(msg)
+            except Exception as exc:
+                print("Дневник:", exc)
+            time.sleep(max(120, int(get("homework.watch_sec", 1800))))
+
+    threading.Thread(target=loop, daemon=True, name="jarvis-diary").start()
+    print("Дневник: скажу, когда появится новое ДЗ")

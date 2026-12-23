@@ -1,4 +1,4 @@
-"""«напиши другу …» — сообщение человеку, не печать слова «другу»."""
+"""Сообщения в Telegram / Discord: человеку или в уже открытый чат."""
 from __future__ import annotations
 
 import time
@@ -31,6 +31,8 @@ MESSENGERS: list[tuple[str, str]] = [
     ("в ватсапе", "whatsapp"), ("в вотсапе", "whatsapp"), ("в whatsapp", "whatsapp"),
 ]
 
+COMPOSE_TASK = "нажми на поле ввода сообщения внизу чата"
+
 
 @dataclass
 class Message:
@@ -43,6 +45,8 @@ class Message:
 def parse_message(command: str) -> Optional[Message]:
     cmd = (command or "").strip().lower()
     if not cmd or cmd.startswith(_TYPE_ONLY):
+        return None
+    if cmd.startswith("напиши в чат "):
         return None
     rest = ""
     for prefix in _WRITE:
@@ -90,6 +94,15 @@ def is_message_command(command: str) -> bool:
     return parse_message(command) is not None
 
 
+def parse_chat_text(command: str) -> Optional[str]:
+    cmd = (command or "").strip().lower()
+    prefix = "напиши в чат "
+    if not cmd.startswith(prefix):
+        return None
+    text = cmd[len(prefix):].strip(" .,!")
+    return text or None
+
+
 def _pick_messenger(preferred: str) -> str:
     if preferred:
         return preferred
@@ -101,7 +114,79 @@ def _pick_messenger(preferred: str) -> str:
     return str(get("message.app", "telegram") or "telegram")
 
 
+def _sleep_open() -> None:
+    time.sleep(float(get("timing.after_open", 0.8)))
+
+
+def _focus_compose() -> str:
+    from desktop.screen import run_screen_agent
+
+    try:
+        return run_screen_agent(COMPOSE_TASK)
+    except Exception as exc:
+        return f"не кликнул поле ({exc})"
+
+
+def _compose_focused() -> bool:
+    try:
+        import uiautomation as auto
+
+        ctrl = auto.GetFocusedControl()
+        return ctrl is not None and ctrl.ControlTypeName in ("EditControl", "DocumentControl")
+    except Exception:
+        return False
+
+
+def _ensure_compose() -> str:
+    if _compose_focused():
+        return "поле ввода уже в фокусе"
+    return _focus_compose()
+
+
+def _mark_pending() -> None:
+    import desktop.screen as screen_agent
+
+    screen_agent._pending_send = True
+
+
+def type_in_chat(text: str, app: str = "") -> str:
+    from control.keyboard import write
+    from desktop.commands import execute_simple
+
+    opened = ""
+    if app:
+        opened = execute_simple(f"открой {app}", skip_memory=True, allow_vision=False) or ""
+        _sleep_open()
+    clicked = _focus_compose()
+    write(text)
+    _mark_pending()
+    prefix = (opened + ". ") if opened else ""
+    return (
+        f"{prefix}{clicked}. Набрал в чат «{text[:40]}», не отправил. "
+        f"Скажи «отправить» или «нет»"
+    )
+
+
+def _open_person_chat(who: str, app: str) -> str:
+    from control.keyboard import hotkey, press, write
+    from desktop.commands import execute_simple
+
+    opened = execute_simple(f"открой {app}", skip_memory=True, allow_vision=False) or f"Открыл {app}"
+    _sleep_open()
+    hotkey("ctrl", "k")
+    time.sleep(0.35)
+    write(who)
+    time.sleep(0.55)
+    press("enter")
+    time.sleep(0.45)
+    return opened
+
+
 def try_message(command: str) -> Optional[str]:
+    chat_text = parse_chat_text(command)
+    if chat_text is not None:
+        return type_in_chat(chat_text)
+
     parsed = parse_message(command)
     if parsed is None:
         return None
@@ -109,23 +194,15 @@ def try_message(command: str) -> Optional[str]:
         hint = parsed.who_raw or parsed.who
         return f"Кому: {parsed.who}. Что написать {hint}? Скажи «напиши {hint} …» и текст"
 
-    from desktop.commands import execute_simple
-    from desktop.screen import run_screen_agent
+    from control.keyboard import write
 
     app = _pick_messenger(parsed.messenger)
-    opened = execute_simple(f"открой {app}", skip_memory=True, allow_vision=False)
-    time.sleep(float(get("timing.after_open", 0.8)))
-    task = (
-        f"открой чат {parsed.who}: нажми поиск чатов, введи «{parsed.who}», "
-        f"открой этот чат и в поле сообщения напиши: {parsed.text}. enter не нажимай"
-    )
-    result = run_screen_agent(task)
-    import desktop.screen as screen_agent
-
-    screen_agent._pending_send = True
+    opened = _open_person_chat(parsed.who, app)
+    clicked = _ensure_compose()
+    write(parsed.text)
+    _mark_pending()
     who = parsed.who_raw or parsed.who
-    prefix = opened or f"Открыл {app}"
     return (
-        f"{prefix}. {result}. Сообщение {who} набрано, не отправлено. "
+        f"{opened}. {clicked}. Сообщение {who} набрано, не отправлено. "
         f"Скажи «отправить» или «нет»"
     )

@@ -7,6 +7,7 @@ import pyautogui
 import pyperclip
 
 from control.mouse import enable_dpi_awareness
+from core.cancel import check
 
 enable_dpi_awareness()
 pyautogui.PAUSE = 0
@@ -73,6 +74,7 @@ def _restore_clipboard_later(old: str, delay: float = 1.0) -> None:
 def write(text: str):
     if not text:
         return
+    check()
 
     preview = text if len(text) <= 50 else text[:50] + "..."
     print(f"Вставка текста: {preview}")
@@ -101,6 +103,9 @@ def write(text: str):
 
 
 VK_ESCAPE = 0x1B
+VK_SCROLL = 0x91
+VK_PAUSE = 0x13
+VK_F24 = 0x87
 LLKHF_INJECTED = 0x10
 WH_KEYBOARD_LL = 13
 WM_KEYDOWN = 0x0100
@@ -116,6 +121,63 @@ _esc_held = 0.0
 _esc_ignore = 0
 _esc_hook = None
 _esc_proc = None
+_stop_held = False
+
+
+def _ptt_name() -> str:
+    from core.config import get
+
+    raw = str(get("voice.ptt_key", "scrolllock") or "scrolllock")
+    return raw.lower().replace(" ", "").replace("_", "").replace("-", "")
+
+
+def ptt_vk() -> int:
+    if _ptt_name() in ("escape", "esc"):
+        return VK_ESCAPE
+    return VK_SCROLL
+
+
+def ptt_label() -> str:
+    if ptt_vk() == VK_ESCAPE:
+        return "esc"
+    return "scroll lock"
+
+
+def ptt_pass_through() -> bool:
+    return ptt_vk() == VK_ESCAPE
+
+
+def stop_vk() -> int:
+    from core.config import get
+
+    raw = str(get("voice.stop_key", "pause") or "pause")
+    name = raw.lower().replace(" ", "").replace("_", "").replace("-", "")
+    if name in ("f24",):
+        return VK_F24
+    if name in ("scrolllock", "scroll") and ptt_vk() != VK_SCROLL:
+        return VK_SCROLL
+    return VK_PAUSE
+
+
+def stop_label() -> str:
+    vk = stop_vk()
+    if vk == VK_F24:
+        return "f24"
+    if vk == VK_SCROLL:
+        return "scroll lock"
+    return "pause"
+
+
+def _fire_stop() -> None:
+    from core.cancel import request
+    from voice.tts import stop_speaking
+
+    request()
+    try:
+        stop_speaking()
+    except Exception:
+        pass
+    print("Стоп-клавиша: обрываю план")
 
 
 def esc_down() -> threading.Event:
@@ -128,7 +190,7 @@ def esc_generation() -> int:
 
 
 def esc_held() -> float:
-    """Сколько секунд длится текущее или только что отпущенное удержание Esc."""
+    """Сколько секунд длится текущее или только что отпущенное удержание PTT."""
     with _esc_guard:
         if _esc_down.is_set():
             return time.monotonic() - _esc_at
@@ -152,7 +214,7 @@ def _esc_set(down: bool) -> None:
 
 
 def install_escape_hook() -> bool:
-    """Физический Esc: удержание включает запись, короткий тап проходит в активное окно."""
+    """PTT: удержание включает запись. Esc-тап можно отдать окну; Scroll Lock — нет."""
     global _esc_hook, _esc_proc
     if sys.platform != "win32":
         return False
@@ -162,6 +224,7 @@ def install_escape_hook() -> bool:
         user32 = ctypes.windll.user32
         kernel32 = ctypes.windll.kernel32
         kernel32.GetModuleHandleW.restype = ctypes.c_void_p
+        vk = ptt_vk()
 
         class KBDLL(ctypes.Structure):
             _fields_ = [
@@ -176,10 +239,19 @@ def install_escape_hook() -> bool:
         HOOKPROC = ctypes.WINFUNCTYPE(LRESULT, ctypes.c_int, ctypes.wintypes.WPARAM, ctypes.wintypes.LPARAM)
 
         def _proc(nCode, wParam, lParam):
-            global _esc_ignore
+            global _esc_ignore, _stop_held
             if nCode >= 0:
                 kb = ctypes.cast(lParam, ctypes.POINTER(KBDLL)).contents
-                if kb.vkCode == VK_ESCAPE:
+                svk = stop_vk()
+                if svk and kb.vkCode == svk and svk != vk:
+                    if wParam in (WM_KEYDOWN, WM_SYSKEYDOWN):
+                        if not _stop_held:
+                            _stop_held = True
+                            _fire_stop()
+                    elif wParam in (WM_KEYUP, WM_SYSKEYUP):
+                        _stop_held = False
+                    return 1
+                if kb.vkCode == vk:
                     with _esc_guard:
                         passed = _esc_ignore > 0
                         if passed:
@@ -209,7 +281,7 @@ def install_escape_hook() -> bool:
             if not hook:
                 hook = user32.SetWindowsHookExW(WH_KEYBOARD_LL, _esc_proc, None, 0)
             if not hook:
-                print("Не удалось перехватить Esc:", kernel32.GetLastError())
+                print(f"Не удалось перехватить {ptt_label()}:", kernel32.GetLastError())
                 ready.set()
                 return
             _esc_hook = hook
@@ -219,11 +291,11 @@ def install_escape_hook() -> bool:
                 user32.TranslateMessage(ctypes.byref(msg))
                 user32.DispatchMessageW(ctypes.byref(msg))
 
-        threading.Thread(target=_pump, daemon=True, name="jarvis-esc").start()
+        threading.Thread(target=_pump, daemon=True, name="jarvis-ptt").start()
         ready.wait(3)
         return bool(_esc_hook)
     except Exception as exc:
-        print("Перехват Esc:", exc)
+        print(f"Перехват {ptt_label()}:", exc)
         return False
 
 
@@ -242,12 +314,14 @@ def tap_escape() -> None:
 
 
 def press(key: str):
+    check()
     pyautogui.press(key)
 
 
 def hotkey(*keys):
     if not keys:
         return
+    check()
     if len(keys) == 1:
         pyautogui.press(keys[0])
         return

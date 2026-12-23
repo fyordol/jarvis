@@ -45,6 +45,21 @@ brain:
   browser_wait_sec: 3
   headless_timeout_sec: 20
 
+code:
+  max_rounds: 3
+  timeout_sec: 60
+  scripts_dir: ""
+
+fetch:
+  max_chars: 12000
+  summary_chars: 800
+  timeout_sec: 15
+
+click:
+  recover: true
+  tab_limit: 16
+  find_enter: true
+
 search:
   llm_rewrite_over_words: 4
   engine: yandex
@@ -54,6 +69,9 @@ homework:
   diary_url: "https://authedu.mosreg.ru/diary/homeworks/homeworks"
   use_diary: true
   diary_wait_sec: 5
+  watch: true
+  watch_sec: 1800
+  watch_start_sec: 600
   grade: ""
   output_dir: ""
   folders: []
@@ -73,10 +91,11 @@ homework:
 voice:
   wake_words: ["джарвис", "жарвис", "jarvis"]
   require_wake_word: false
-  ptt_key: escape
+  ptt_key: scrolllock
   ptt_tap_sec: 0.28
-  tts_enabled: false
-  tts_engines: ["silero", "piper", "edge", "pyttsx3"]
+  stop_key: pause
+  tts_enabled: true
+  tts_engines: ["silero", "piper", "pyttsx3", "edge"]
   silero_model: "silero_v4_ru.pt"
   silero_speaker: "aidar"
   silero_threads: 4
@@ -136,6 +155,21 @@ files:
     - documents
     - downloads
     - jarvis
+  search_max: 40
+  search_budget_sec: 3.5
+
+downloads:
+  watch: true
+  poll_sec: 2
+  remember: 80
+  folder: ""
+  telegram: true
+  telegram_folders: []
+  announce_exts: ["pdf", "docx"]
+
+exam:
+  remind_hours: 24
+  poll_sec: 900
 
 terminal:
   enabled: true

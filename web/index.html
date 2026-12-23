@@ -3,45 +3,68 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#05070a">
+  <meta name="theme-color" content="#0c0c0d">
   <title>JARVIS</title>
   <link rel="icon" href="/jarvis.ico">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <div class="hud">
-    <header class="top">
-      <div class="brand">
-        <svg class="mark" viewBox="0 0 64 64" aria-hidden="true">
-          <circle cx="32" cy="32" r="28" fill="none" stroke="currentColor" stroke-width="2.2"/>
-          <circle cx="32" cy="32" r="20" fill="none" stroke="currentColor" stroke-width="1" opacity=".45"/>
-          <text x="32" y="34" text-anchor="middle" dominant-baseline="central" font-size="30" font-family="Georgia, serif" font-weight="700">J</text>
-        </svg>
-        <div>
-          <div class="name">JARVIS</div>
-          <div class="sub" id="modelLine">локальный ассистент</div>
-        </div>
+  <div class="shell">
+    <aside class="files" id="filesPane">
+      <header class="files-bar">
+        <div class="files-label">файлы</div>
+        <nav class="file-tabs" id="fileTabs"></nav>
+      </header>
+      <div class="file-view" id="fileView">
+        <div class="file-empty" id="fileEmpty">слева файл, справа чат. дз и pdf открываются здесь.</div>
+        <article id="fileMd" hidden></article>
+        <iframe class="file-pdf" id="filePdf" hidden title="pdf"></iframe>
+        <img class="file-img" id="fileImg" hidden alt="">
+        <pre class="file-text" id="fileText" hidden></pre>
       </div>
-      <div class="status" id="statusPill" data-state="boot">запуск</div>
-    </header>
+    </aside>
 
-    <div class="voice" id="voiceLine" data-state="armed"><span class="dot"></span><span id="voiceText">зажми Esc и говори</span></div>
+    <div class="hud">
+      <header class="top">
+        <div class="brand">
+          <svg class="mark" viewBox="0 0 64 64" aria-hidden="true">
+            <text x="32" y="30" text-anchor="middle" dominant-baseline="central" font-size="52" font-family="Segoe UI, sans-serif" font-weight="600" fill="currentColor">j</text>
+          </svg>
+          <div>
+            <div class="name">jarvis</div>
+            <div class="sub" id="modelLine"></div>
+          </div>
+        </div>
+        <div class="status" id="statusPill" data-state="boot">гружу</div>
+      </header>
 
-    <main class="log" id="log"></main>
+      <div class="voice" id="voiceLine" data-state="armed"><span class="dot"></span><span id="voiceText">scroll lock — говори</span></div>
 
-    <div class="chips" id="chips">
-      <button type="button" data-cmd="сделай дз на завтра">Сделай ДЗ</button>
-      <button type="button" data-cmd="открой ютуб">YouTube</button>
-      <button type="button" data-cmd="открой проводник">Проводник</button>
-      <button type="button" data-cmd="открой github">GitHub</button>
+      <section class="mission" id="mission" data-stage="boot">
+        <div class="mission-head">
+          <div class="mission-stage" id="stageLabel">гружу</div>
+          <div class="mission-detail" id="stageDetail"></div>
+        </div>
+        <div class="rail" id="rail"><i id="railFill"></i></div>
+        <ol class="tape" id="tape"></ol>
+      </section>
+
+      <main class="log" id="log"></main>
+
+      <div class="chips" id="chips">
+        <button type="button" data-cmd="сделай дз на завтра">Сделай ДЗ</button>
+        <button type="button" data-cmd="открой ютуб">YouTube</button>
+        <button type="button" data-cmd="открой проводник">Проводник</button>
+        <button type="button" data-cmd="открой github">GitHub</button>
+      </div>
+
+      <form class="composer" id="form">
+        <input id="input" type="text" autocomplete="off" spellcheck="false"
+               placeholder="что сделать" maxlength="500" disabled>
+        <button type="submit" id="send" disabled>→</button>
+      </form>
     </div>
-
-    <form class="composer" id="form">
-      <input id="input" type="text" autocomplete="off" spellcheck="false"
-             placeholder="Команда…" maxlength="500" disabled>
-      <button type="submit" id="send" disabled>→</button>
-    </form>
   </div>
   <script src="/app.js"></script>
 </body>

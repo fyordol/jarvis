@@ -185,8 +185,10 @@ def _run_known_step(step: str) -> str:
 
     m = WAIT_RE.match(step)
     if m:
+        from core import cancel
+
         sec = float(m.group("sec").replace(",", "."))
-        time.sleep(min(max(sec, 0.0), 5.0))
+        cancel.sleep(min(max(sec, 0.0), 30.0))
         return f"Подождал {sec} с"
 
     m = HOTKEY_RE.match(step)
@@ -228,12 +230,40 @@ def run_plan(steps: list[str], *, plan_id: str = "", goal: str = "") -> dict[str
     need_screen = False
     stopped = ""
 
+    try:
+        from ui.stage import infer, log_step, set_stage
+    except Exception:
+        infer = lambda _s: "think"
+        log_step = lambda *_a, **_k: None
+        set_stage = lambda *_a, **_k: None
+    n = max(1, len([s for s in steps if str(s).strip()]))
+    i = 0
+    from core import cancel
+
     for step in steps:
+        cancel.check()
         step = step.strip()
         if not step:
             continue
         print(f"-> Шина: {step}")
-        if _is_need_screen(step) or _is_visual_guess(step):
+        set_stage(infer(step), step, done=i, total=n, step=step)
+        i += 1
+        if _is_need_screen(step):
+            need_screen = True
+            stopped = step
+            done.append({"step": step, "result": "нужен скрин"})
+            break
+        if _is_visual_guess(step):
+            from desktop.click_path import handle_click_command, is_click_command
+
+            if is_click_command(step):
+                result = handle_click_command(step)
+                done.append({"step": step, "result": result})
+                if "нужен скрин" in (result or "").lower() or _failed(result):
+                    need_screen = True
+                    stopped = step
+                    break
+                continue
             need_screen = True
             stopped = step
             done.append({"step": step, "result": "нужен скрин"})
