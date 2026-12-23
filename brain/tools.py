@@ -67,6 +67,7 @@ class Tool:
     run: Callable[..., Any]
     looks: bool
     stage: str
+    final: bool = False
 
     def schema(self) -> dict:
         props = {k: {"type": t, "description": d} for k, (t, d) in self.args.items()}
@@ -76,12 +77,14 @@ class Tool:
 TOOLS: dict[str, Tool] = {}
 
 
-def tool(about: str, *, required: str = "", looks: bool = False, stage: str = "think", **args: tuple[str, str]):
-    """looks: результат надо прочитать, прежде чем отвечать пользователю."""
+def tool(about: str, *, required: str = "", looks: bool = False, stage: str = "think", final: bool = False,
+         **args: tuple[str, str]):
+    """looks: результат надо прочитать, прежде чем отвечать пользователю.
+    final: после успешного вызова продолжать нечего, даже если модель не поставила done."""
 
     def wrap(fn):
         name = fn.__name__.rstrip("_")
-        TOOLS[name] = Tool(name, about, args, tuple(required.split()), fn, looks, stage)
+        TOOLS[name] = Tool(name, about, args, tuple(required.split()), fn, looks, stage, final)
         return fn
 
     return wrap
@@ -302,7 +305,7 @@ def show(path: str = "", text: str = "", title: str = "") -> str:
 
 
 @tool("Прочитать вслух текст или целый файл (файл заодно целиком уйдёт в чат). "
-      "Финальный ответ озвучивается сам",
+      "Финальный ответ озвучивается сам", final=True,
       text=("string", "текст"), path=("string", "файл, который прочитать вслух"))
 def say(text: str = "", path: str = "") -> str:
     from ui.app import push_event
@@ -312,34 +315,36 @@ def say(text: str = "", path: str = "") -> str:
         text = files.read_text(files.resolve(path))
         push_event("bot", text[:100_000])
     if not str(text).strip():
-        return "нечего читать"
+        return "не прочитал: нечего читать"
     if not get("voice.tts_enabled", True):
         return "озвучка выключена в config.yaml"
     speak(str(text), full=True)
     return "читаю вслух"
 
 
-@tool("Запомнить факт о пользователе или как он хочет, чтобы что-то делалось", required="note",
+@tool("Запомнить факт о пользователе или как он хочет, чтобы что-то делалось", required="note", final=True,
       note=("string", "одно предложение"))
 def remember(note: str) -> str:
     return memory.remember(str(note))
 
 
-@tool("Забыть заметки с этим текстом", required="query", query=("string", "часть заметки"))
+@tool("Забыть заметки с этим текстом", required="query", final=True, query=("string", "часть заметки"))
 def forget(query: str) -> str:
     return memory.forget(str(query))
 
 
 @tool("Напомнить или сделать позже, в том числе повторять («следи за…», «каждый час проверяй»)",
-      required="task", task=("string", "что сделать, только из слов пользователя; тему не выдумывать"),
+      required="task", final=True, task=("string", "что сделать, только из слов пользователя; тему не выдумывать"),
       at=("string", "время по часам: ЧЧ:ММ или ГГГГ-ММ-ДД ЧЧ:ММ"),
       in_minutes=("number", "для «через …»: сколько минут от этого момента"),
       every_minutes=("number", "повторять каждые N минут"))
 def schedule_(task: str, at: str = "", in_minutes: float = 0, every_minutes: float = 0) -> str:
+    if turn.background:
+        return "не планирую заново: это и есть запланированная задача, просто напомни или выполни"
     return schedule.add(str(task), at=str(at), in_minutes=in_minutes, every_minutes=every_minutes,
                         asked=turn.started)
 
 
-@tool("Отменить запланированное", required="id", id=("string", "id из списка фоновых задач"))
+@tool("Отменить запланированное", required="id", final=True, id=("string", "id из списка фоновых задач"))
 def unschedule(id: str) -> str:
     return schedule.remove(str(id))

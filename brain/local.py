@@ -63,19 +63,20 @@ def run(command: str, system: str, context: str) -> str:
 
         actions = [a for a in plan.get("actions") or [] if isinstance(a, dict)]
         last = str(plan.get("reply") or "").strip()
-        results, shot, need_look = [], None, False
+        results, shot, need_look, final = [], None, False, bool(actions)
         for action in actions:
             name = str(action.get("tool") or "")
             args = action.get("args") if isinstance(action.get("args"), dict) else action
             value = tools.call(name, args)
             spec = tools.TOOLS.get(name)
             need_look |= bool(spec and spec.looks)
+            final &= bool(spec and spec.final)
             if isinstance(value, tools.Shot):
                 shot, value = value, value.text
             need_look |= str(value).startswith(("ошибка", "не "))
             results.append(f"{name}: {value}")
 
-        if not need_look and (not actions or plan.get("done") is not False):
+        if not need_look and (not actions or final or plan.get("done") is not False):
             return last or (results[-1].split(": ", 1)[-1] if results else "сделал")
 
         feedback = "Результаты:\n" + "\n".join(results)[:24000] + "\n\nПродолжай. Ответ — JSON."

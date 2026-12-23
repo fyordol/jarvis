@@ -189,6 +189,20 @@ class LocalBrain(TempHome):
             self.assertEqual(local.run("прочитай a.txt", "s", "c"), "там сорок два")
         self.assertIn("сорок два", seen[1][-1]["content"])
 
+    def test_scheduling_ends_the_turn_even_without_done(self):
+        tools.begin_turn("напомни через минуту", grid=True)
+        fake, seen = reply_with(
+            '{"actions":[{"tool":"schedule","task":"напоминание","in_minutes":1}],"reply":"напомню","done":false}',
+        )
+        with mock.patch.object(local, "chat_completion", fake):
+            self.assertEqual(local.run("напомни через минуту", "s", "c"), "напомню")
+        self.assertEqual(len(memory.load()["jobs"]), 1)
+
+    def test_scheduled_job_cannot_reschedule_itself(self):
+        tools.begin_turn("напоминание", grid=True, background=True)
+        tools.call("schedule", {"task": "напоминание", "in_minutes": 1})
+        self.assertEqual(memory.load()["jobs"], [])
+
     def test_screenshot_goes_to_the_model_as_image(self):
         tools.begin_turn("что на экране", grid=True)
         fake, seen = reply_with(

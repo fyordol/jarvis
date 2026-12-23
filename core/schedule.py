@@ -33,7 +33,7 @@ def add(prompt: str, *, at: str = "", in_minutes: float = 0, every_minutes: floa
     """asked — когда пользователь попросил: модель считает at от этой минуты, а отвечает позже."""
     prompt = prompt.strip()
     if not prompt:
-        return "пустая задача"
+        return "не запланировал: пустая задача"
     now = datetime.now()
     every = max(MIN_EVERY, float(every_minutes)) if every_minutes else 0
     if at:
@@ -41,7 +41,7 @@ def add(prompt: str, *, at: str = "", in_minutes: float = 0, every_minutes: floa
     elif in_minutes or every:
         when = now + timedelta(minutes=float(in_minutes or every))
     else:
-        return "нужно at, in_minutes или every_minutes"
+        return "не запланировал: нужно at, in_minutes или every_minutes"
     job = {"id": uuid.uuid4().hex[:6], "prompt": prompt, "next": when.timestamp(), "every": every}
     memory.update(lambda data: data["jobs"].append(job))
     repeat = f", дальше каждые {every:g} мин" if every else ""
@@ -53,7 +53,7 @@ def remove(job_id: str) -> str:
         kept = [j for j in data["jobs"] if j["id"] != job_id.strip()]
         found = len(kept) != len(data["jobs"])
         data["jobs"] = kept
-        return "отменил" if found else "нет такой задачи"
+        return "отменил" if found else "не нашёл такую задачу"
 
     return memory.update(change)
 
