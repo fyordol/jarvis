@@ -35,24 +35,21 @@ Then Read `bus/result.json`. If `id` is old or the file is missing, wait ~200ms 
 
 If `need_screen` is true, Read `bus/screen.jpg`, then send the next inbox with clicks/commands.
 
-## Steps Jarvis runs fast
+## Steps Jarvis runs without a model
 
-- `открой discord` / `открой ютуб` / `открой файл привет.txt` / `закрой …`
-- `поиск на ютуб космос` / `найди …` / `загугли …` — query is the gist, no «про»
-- `напиши текст` / `энтер` / `пробел` / `hotkey ctrl+l`
+- `открой discord` / `открой ютуб` / `открой https://…` / `открой C:/путь/файл.pdf` / `закрой discord`
+- `загугли …` / `найди …` — search in the browser
+- `напиши текст` — types the rest of the step, case preserved
+- `энтер` / `пробел` / `хоткей ctrl+l`
 - `жди 0.4`
 - `клик 412 180` — coordinates from **the screenshot you just saw** (image pixels). Jarvis scales to the screen.
 - `двойной клик 412 180` / `правый клик 412 180`
-- `напиши скрипт primes.py решето до 50` — write → run → fix
-- `поправь файл greeter.py: hello → Hello, fyordol!` / `покажи diff greeter.py`
-- `скачай страницу https://example.com` — GET, текст, резюме (не Яндекс)
-- `кликни Learn more` — UI-дерево, иначе Tab+Enter / Ctrl+F, иначе `хз`
-- `что я скачал` / `новые загрузки` — свежие файлы из Загрузок
-- `найди файл билеты` — имя по профилю, не только 4 папки; `найди в файлах …` — ещё текст txt/PDF
+- `кликни Learn more` — by the label in the active window (UI Automation). If it is not found, Jarvis sends a screenshot.
+- media words: `громче`, `пауза`, `следующий трек`, `новая вкладка`
 
-Named GUI clicks go through recovery first. Send `хз` only if that still misses.
+For a site search, open the URL directly, for example `открой https://www.youtube.com/results?search_query=космос`.
 
-Do not send vague `нажми на кнопку скачать` as the first try — prefer `кликни …` so Jarvis can recover. If you cannot see the target after a miss, write `хз`.
+Anything that needs thinking is not a bus step: do it yourself, or send it as a command to `POST /api/command` and Jarvis's own agent will handle it.
 
 ## «хз»
 

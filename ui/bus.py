@@ -1,4 +1,4 @@
-"""Шина агента: JSON-шаги → быстрое исполнение. Скрин только на «хз»."""
+"""Шина для внешнего агента: JSON-шаги → мгновенное исполнение без модели. Скрин только на «хз»."""
 from __future__ import annotations
 
 import json
@@ -9,123 +9,55 @@ import uuid
 from pathlib import Path
 from typing import Any, Optional
 
+from brain.reflex import quick
+from control.keyboard import hotkey, write
+from control.mouse import double_click, move_and_click, right_click
+from core import cancel
 from core.config import get
 from core.paths import BUS_DIR
-from control.mouse import double_click, move_and_click, right_click
+from desktop import screen, ui_tree
 
 INBOX = BUS_DIR / "inbox.json"
 RESULT = BUS_DIR / "result.json"
-SCREEN = BUS_DIR / "screen.jpg"
+SCREEN = screen.SCREEN
 
 NEED_SCREEN_TOKENS = {
-    "хз",
-    "хз.",
-    "не знаю",
-    "idk",
-    "hz",
-    "?",
-    "скрин",
-    "screenshot",
-    "screen",
-    "wait_screen",
-    "нужен скрин",
+    "хз", "не знаю", "idk", "hz", "?", "скрин", "screenshot", "screen", "wait_screen", "нужен скрин",
 }
-
-VISUAL_PREFIXES = (
-    "нажми на ",
-    "кликни по ",
-    "кликни ",
-    "выбери ",
-    "двойной клик по ",
-    "правый клик по ",
-)
-
 CLICK_RE = re.compile(
     r"^(?P<kind>кликни|клик|click|двойной клик|правый клик)\s+"
     r"(?P<x>\d+(?:\.\d+)?)\s*[, ]\s*(?P<y>\d+(?:\.\d+)?)$",
     re.IGNORECASE,
 )
+NAMED_CLICK_RE = re.compile(r"^(?:кликни по|кликни|нажми на|выбери)\s+(?P<name>.+)$", re.IGNORECASE)
 WAIT_RE = re.compile(r"^(?:жди|wait|sleep)\s+(?P<sec>\d+(?:[.,]\d+)?)$", re.IGNORECASE)
 HOTKEY_RE = re.compile(r"^(?:hotkey|хоткей|комбо)\s+(?P<keys>.+)$", re.IGNORECASE)
+TYPE_RE = re.compile(r"^напиши\s+(?P<text>.+)$", re.IGNORECASE | re.DOTALL)
+FIND_RE = re.compile(r"^найди\s+(?P<query>.+)$", re.IGNORECASE)
+FAIL_MARKERS = ("не нашёл", "не запущен", "файл не найден", "не знаю")
 
-FAIL_MARKERS = (
-    "не нашёл",
-    "команда не найдена",
-    "не уверен",
-    "файл не найден",
-    "не знаю, как",
-)
-
-_last_shot_meta: dict[str, int] = {}
+_last_shot: dict[str, int] = {}
 _watcher_started = False
 
 
-def bus_dir() -> Path:
-    BUS_DIR.mkdir(parents=True, exist_ok=True)
-    return BUS_DIR
-
-
-def _is_need_screen(step: str) -> bool:
-    s = step.strip().lower().rstrip(".!")
-    return s in NEED_SCREEN_TOKENS
-
-
-def _is_visual_guess(step: str) -> bool:
-    s = step.strip().lower()
-    if CLICK_RE.match(s):
-        return False
-    if s.startswith("нажми "):
-        key = s[len("нажми "):].strip()
-        if key in ("enter", "энтер", "escape", "эскейп", "tab", "таб", "пробел", "space"):
-            return False
-    return any(s.startswith(p) for p in VISUAL_PREFIXES)
-
-
-def _failed(text: str) -> bool:
-    low = (text or "").lower()
-    return any(m in low for m in FAIL_MARKERS)
-
-
 def save_screenshot() -> dict[str, Any]:
-    import base64
-
-    from desktop.vision import invalidate_shot_cache, screenshot_for_vision
-
-    bus_dir()
-    invalidate_shot_cache()
-    b64, w, h, sw, sh = screenshot_for_vision(force=True)
-    SCREEN.write_bytes(base64.b64decode(b64))
-    meta = {
-        "image_width": int(w),
-        "image_height": int(h),
-        "screen_width": int(sw),
-        "screen_height": int(sh),
-        "path": str(SCREEN),
-    }
-    global _last_shot_meta
-    _last_shot_meta = meta
-    return meta
+    _, width, height, screen_w, screen_h = screen.capture()
+    _last_shot.update(
+        image_width=width, image_height=height, screen_width=screen_w, screen_height=screen_h
+    )
+    return {**_last_shot, "path": str(SCREEN)}
 
 
-def _click_at(x: float, y: float, kind: str = "click") -> str:
-    from desktop.vision import to_screen_coords
-
-    img_w = int(_last_shot_meta.get("image_width") or 0)
-    img_h = int(_last_shot_meta.get("image_height") or 0)
-    sw = int(_last_shot_meta.get("screen_width") or 0)
-    sh = int(_last_shot_meta.get("screen_height") or 0)
-    if img_w and img_h and sw and sh:
-        sx, sy = to_screen_coords(x, y, img_w, img_h, sw, sh)
-    else:
-        sx, sy = int(x), int(y)
-    if kind == "double":
-        double_click(sx, sy)
-        return f"Двойной клик {sx},{sy}"
-    if kind == "right":
-        right_click(sx, sy)
-        return f"Правый клик {sx},{sy}"
-    move_and_click(sx, sy)
-    return f"Клик {sx},{sy}"
+def _click_at(x: float, y: float, kind: str) -> str:
+    if _last_shot:
+        x, y = screen.to_screen(
+            x, y,
+            (_last_shot["image_width"], _last_shot["image_height"]),
+            (_last_shot["screen_width"], _last_shot["screen_height"]),
+        )
+    action = {"двойной клик": double_click, "правый клик": right_click}.get(kind, move_and_click)
+    action(int(x), int(y))
+    return f"Клик {int(x)},{int(y)}"
 
 
 def _step_from_obj(item: Any) -> str:
@@ -135,174 +67,107 @@ def _step_from_obj(item: Any) -> str:
         return str(item)
     if item.get("хз") or item.get("screen") or item.get("need_screen"):
         return "хз"
-    if "click" in item:
-        xy = item["click"]
-        return f"клик {xy[0]} {xy[1]}"
-    if "dblclick" in item:
-        xy = item["dblclick"]
-        return f"двойной клик {xy[0]} {xy[1]}"
-    if "rightclick" in item:
-        xy = item["rightclick"]
-        return f"правый клик {xy[0]} {xy[1]}"
+    for key, verb in (("click", "клик"), ("dblclick", "двойной клик"), ("rightclick", "правый клик")):
+        if key in item:
+            return f"{verb} {item[key][0]} {item[key][1]}"
     if "wait" in item:
         return f"жди {item['wait']}"
-    if "cmd" in item:
-        return str(item["cmd"]).strip()
-    if "step" in item:
-        return str(item["step"]).strip()
+    for key in ("cmd", "step"):
+        if key in item:
+            return str(item[key]).strip()
     return json.dumps(item, ensure_ascii=False)
 
 
 def parse_payload(raw: Any) -> tuple[str, list[str]]:
     if isinstance(raw, list):
-        return "", [_step_from_obj(x) for x in raw if _step_from_obj(x)]
+        return "", [s for s in map(_step_from_obj, raw) if s]
     if not isinstance(raw, dict):
         raise ValueError("нужен JSON-массив шагов или объект с steps")
     steps = raw.get("steps") or raw.get("commands") or raw.get("plan") or []
     if isinstance(steps, str):
         steps = [steps]
     goal = str(raw.get("goal") or raw.get("text") or raw.get("command") or "")
-    return goal, [_step_from_obj(x) for x in steps if _step_from_obj(x)]
+    return goal, [s for s in map(_step_from_obj, steps) if s]
 
 
-def _run_known_step(step: str) -> str:
-    from desktop.commands import _step_delay, execute_simple
-    from control.keyboard import hotkey
-    from skills.search import _clean_query, open_platform_search, parse_platform_search
-
-    m = CLICK_RE.match(step)
-    if m:
-        kind_raw = m.group("kind").lower()
-        if "двойной" in kind_raw:
-            kind = "double"
-        elif "правый" in kind_raw:
-            kind = "right"
-        else:
-            kind = "click"
-        result = _click_at(float(m.group("x")), float(m.group("y")), kind)
-        _step_delay(step)
-        return result
-
-    m = WAIT_RE.match(step)
-    if m:
-        sec = float(m.group("sec").replace(",", "."))
-        time.sleep(min(max(sec, 0.0), 5.0))
-        return f"Подождал {sec} с"
-
-    m = HOTKEY_RE.match(step)
-    if m:
-        keys = [k.strip() for k in re.split(r"[+\s]+", m.group("keys")) if k.strip()]
-        if keys:
-            hotkey(*keys)
-            return f"Хоткей {'+'.join(keys)}"
-
-    parsed = parse_platform_search(step)
-    if parsed:
-        platform, query = parsed
-        result = open_platform_search(platform, _clean_query(query) or query)
-        _step_delay(step)
-        return result
-
-    if step.startswith("загугли "):
-        raw = step[len("загугли "):].strip()
-        result = open_platform_search("гугл", _clean_query(raw) or raw)
-        _step_delay(step)
-        return result
-
-    if step.startswith("найди ") and not step.startswith("найди файл "):
-        raw = step[len("найди "):].strip()
-        result = open_platform_search("яндекс", _clean_query(raw) or raw)
-        _step_delay(step)
-        return result
-
-    result = execute_simple(step, skip_memory=True, allow_vision=False)
-    if result is None:
-        return ""
-    _step_delay(step)
-    return result
+def _run_step(step: str) -> Optional[str]:
+    """None — шаг не понят, внешнему агенту нужен скрин."""
+    if m := CLICK_RE.match(step):
+        return _click_at(float(m["x"]), float(m["y"]), m["kind"].lower())
+    if m := WAIT_RE.match(step):
+        seconds = float(m["sec"].replace(",", "."))
+        cancel.sleep(min(seconds, 5.0))
+        return f"Подождал {seconds} с"
+    if m := HOTKEY_RE.match(step):
+        keys = [k for k in re.split(r"[+\s]+", m["keys"].lower()) if k]
+        hotkey(*keys)
+        return f"Хоткей {'+'.join(keys)}"
+    if m := TYPE_RE.match(step):
+        write(m["text"])
+        return "Напечатал"
+    if m := NAMED_CLICK_RE.match(step):
+        point = ui_tree.find(m["name"])
+        if point:
+            move_and_click(*point)
+            return f"Клик по «{m['name']}»"
+        return quick(step)
+    if m := FIND_RE.match(step):
+        step = f"загугли {m['query']}"
+    return quick(step)
 
 
 def run_plan(steps: list[str], *, plan_id: str = "", goal: str = "") -> dict[str, Any]:
+    from ui.stage import set_stage
+
     plan_id = plan_id or uuid.uuid4().hex[:12]
+    steps = [s.strip() for s in steps if str(s).strip()]
     done: list[dict[str, str]] = []
     need_screen = False
     stopped = ""
-
-    try:
-        from ui.stage import infer, log_step, set_stage
-    except Exception:
-        infer = lambda _s: "think"
-        log_step = lambda *_a, **_k: None
-        set_stage = lambda *_a, **_k: None
-    n = max(1, len([s for s in steps if str(s).strip()]))
-    i = 0
-    for step in steps:
-        step = step.strip()
-        if not step:
-            continue
+    for index, step in enumerate(steps):
+        cancel.check()
         print(f"-> Шина: {step}")
-        set_stage(infer(step), step, done=i, total=n, step=step)
-        i += 1
-        if _is_need_screen(step):
+        set_stage("click", step, done=index, total=len(steps), step=step)
+        if step.lower().rstrip(".!") in NEED_SCREEN_TOKENS:
+            result = None
+        else:
+            result = _run_step(step)
+        done.append({"step": step, "result": result or "нужен скрин"})
+        if result is None or any(marker in result.lower() for marker in FAIL_MARKERS):
             need_screen = True
             stopped = step
-            done.append({"step": step, "result": "нужен скрин"})
             break
-        if _is_visual_guess(step):
-            from desktop.click_path import handle_click_command, is_click_command
+        time.sleep(float(get("bus.step_delay_sec", 0.3)))
 
-            if is_click_command(step):
-                result = handle_click_command(step)
-                done.append({"step": step, "result": result})
-                if "нужен скрин" in (result or "").lower() or _failed(result):
-                    need_screen = True
-                    stopped = step
-                    break
-                continue
-            need_screen = True
-            stopped = step
-            done.append({"step": step, "result": "нужен скрин"})
-            break
-        result = _run_known_step(step)
-        if not result:
-            need_screen = True
-            stopped = step
-            done.append({"step": step, "result": "хз"})
-            break
-        done.append({"step": step, "result": result})
-        if _failed(result):
-            need_screen = True
-            stopped = step
-            break
-
-    shot = save_screenshot() if need_screen else None
+    shot = save_screenshot() if need_screen else {}
     texts = [item["result"] for item in done]
-    failed = any(_failed(item["result"]) for item in done)
     payload = {
         "id": plan_id,
-        "ok": not failed,
+        "ok": not any(marker in t.lower() for t in texts for marker in FAIL_MARKERS),
         "goal": goal,
         "need_screen": need_screen,
         "stopped_at": stopped,
         "results": done,
         "summary": " → ".join(texts) if texts else "Пустой план",
-        "screen": str(SCREEN) if shot else None,
-        "image_width": shot.get("image_width") if shot else None,
-        "image_height": shot.get("image_height") if shot else None,
-        "screen_width": shot.get("screen_width") if shot else None,
-        "screen_height": shot.get("screen_height") if shot else None,
+        "screen": shot.get("path"),
+        "image_width": shot.get("image_width"),
+        "image_height": shot.get("image_height"),
+        "screen_width": shot.get("screen_width"),
+        "screen_height": shot.get("screen_height"),
     }
-    bus_dir()
-    tmp = RESULT.with_suffix(".tmp")
-    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(RESULT)
+    _write_result(payload)
     return payload
 
 
+def _write_result(payload: dict) -> None:
+    BUS_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = RESULT.with_suffix(".tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(RESULT)
+
+
 def ingest(raw: Any) -> dict[str, Any]:
-    plan_id = ""
-    if isinstance(raw, dict):
-        plan_id = str(raw.get("id") or "")
+    plan_id = str(raw.get("id") or "") if isinstance(raw, dict) else ""
     goal, steps = parse_payload(raw)
     if not steps:
         raise ValueError("нет шагов")
@@ -334,7 +199,7 @@ def process_inbox() -> Optional[dict[str, Any]]:
         except OSError:
             return None
         payload = {"id": "", "ok": False, "need_screen": False, "summary": f"inbox.json не JSON: {exc}", "results": []}
-        RESULT.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        _write_result(payload)
         print("Шина: битый inbox.json отложен в", bad.name)
         return payload
     try:
@@ -351,18 +216,16 @@ def process_inbox() -> Optional[dict[str, Any]]:
             "summary": str(exc),
             "results": [],
         }
-        RESULT.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        _write_result(payload)
         print("Шина:", exc)
         return payload
 
 
 def start_bus_watcher(drain) -> None:
     global _watcher_started
-    if _watcher_started:
+    if _watcher_started or not get("bus.enabled", True):
         return
-    if not get("bus.enabled", True):
-        return
-    bus_dir()
+    BUS_DIR.mkdir(parents=True, exist_ok=True)
     _watcher_started = True
     interval = max(int(get("bus.poll_ms", 60)), 30) / 1000.0
 

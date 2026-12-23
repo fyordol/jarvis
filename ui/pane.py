@@ -6,6 +6,8 @@ import threading
 from pathlib import Path
 from typing import Optional
 
+from desktop import files
+
 _LOCK = threading.Lock()
 _ITEMS: list[dict] = []
 _TEXT: dict[str, str] = {}
@@ -134,6 +136,28 @@ def publish_result(result: str) -> str:
     return raw
 
 
+def save_text(file_id: str, text) -> tuple[int, dict]:
+    """Правка из левой панели: только то, что там уже открыто и лежит в папках пользователя."""
+    with _LOCK:
+        item = next((x for x in _ITEMS if str(x.get("id")) == file_id), None)
+    if item is None or not isinstance(text, str) or item.get("kind") not in {"md", "text", "html"}:
+        return 400, {"ok": False, "error": "этот файл тут не правится"}
+    target = Path(item["path"]) if item.get("path") else Path.home() / "Documents" / "Jarvis" / item["name"]
+    if not files.is_user_file(target):
+        return 403, {"ok": False, "error": "нет доступа"}
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+    except OSError as exc:
+        return 500, {"ok": False, "error": str(exc)}
+    with _LOCK:
+        for stored in _ITEMS:
+            if stored.get("id") == item["id"]:
+                stored["path"] = str(target.resolve())
+        _TEXT.pop(file_id, None)
+    return 200, {"ok": True, "path": str(target)}
+
+
 def preview_payload(path: str = "", file_id: str = "") -> tuple[int, dict | bytes, str]:
     """(code, body, content_type). body dict → JSON, bytes → raw file."""
     item = None
@@ -202,13 +226,6 @@ def _preview_allowed(path: Path) -> bool:
             p = item.get("path") or ""
             if p and Path(p).resolve() == resolved:
                 return True
-    try:
-        from skills.files import _is_allowed
-
-        if _is_allowed(resolved):
-            return True
-    except Exception:
-        pass
     home = Path.home()
     skip = {
         "appdata", "application data", "windows", "program files",

@@ -30,14 +30,17 @@ def start_telegram_bot(execute_fn) -> bool:
                 for upd in data.get("result", []):
                     offset = upd["update_id"] + 1
                     msg = upd.get("message", {})
-                    text = (msg.get("text") or "").strip().lower()
+                    text = (msg.get("text") or "").strip()
                     if not text:
                         continue
-                    result = execute_fn(text)
                     chat_id = msg["chat"]["id"]
+                    if str(chat_id) != str(get("remote.telegram_chat_id", "")):
+                        result = f"Чужой чат. Чтобы разрешить, впиши remote.telegram_chat_id: {chat_id} в config.yaml"
+                    else:
+                        result = execute_fn(text)
                     requests.post(
                         f"https://api.telegram.org/bot{token}/sendMessage",
-                        json={"chat_id": chat_id, "text": result[:4000]},
+                        json={"chat_id": chat_id, "text": str(result or "занят")[:4000]},
                         timeout=10,
                     )
         except Exception as e:

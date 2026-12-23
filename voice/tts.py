@@ -11,16 +11,6 @@ from typing import Callable, Optional
 
 WAKE_WORDS = ("джарвис", "жарвис", "jarvis", "арвис")
 
-_REPLACEMENTS = [
-    (r"\bpython\s+minus\b", "python --version"),
-    (r"\bpython\s+version\b", "python --version"),
-    (r"\bgit\s+status\b", "git status"),
-    (r"\b(\d+)\s*%\s*от\b", r"\1 процентов от"),
-    (r"\b(\d+)\s*%\b", r"\1 процентов"),
-    (r"\bминус\s+минус\b", "--"),
-    (r"\bдва\s+минуса\b", "--"),
-]
-
 from core.paths import BUS_DIR, TTS_MODELS_DIR
 
 CACHE_DIR = BUS_DIR / "tts_cache"
@@ -69,18 +59,8 @@ _failed_engines: set[str] = set()
 
 
 def normalize_stt(text: str) -> str:
-    raw = (text or "").strip()
-    try:
-        from skills.registry import keep_case
-
-        if keep_case(raw):
-            return re.sub(r"\s+", " ", raw).strip()
-    except Exception:
-        pass
-    text = raw.lower()
-    for pattern, repl in _REPLACEMENTS:
-        text = re.sub(pattern, repl, text)
-    return re.sub(r"\s+", " ", text).strip()
+    """Чистит пробелы. Регистр не трогаем: в URL, путях и тексте сообщений он важен."""
+    return re.sub(r"\s+", " ", text or "").strip()
 
 
 WAKE_VARIANTS = (
@@ -96,19 +76,13 @@ def _wake_score(token: str, words: tuple[str, ...]) -> float:
 
 
 def extract_wake_command(text: str, wake_words: tuple[str, ...] = WAKE_WORDS) -> tuple[bool, str]:
-    """Ищет обращение «Джарвис» (с поправкой на ошибки распознавания) и возвращает команду после него."""
+    """Ищет обращение «Джарвис» (с поправкой на ошибки распознавания) в начале фразы и возвращает остаток."""
     text = normalize_stt(text)
-    words = tuple(dict.fromkeys((*wake_words, *WAKE_VARIANTS)))
-    for name in sorted(words, key=len, reverse=True):
-        idx = text.find(name)
-        if idx != -1:
-            end = text.find(" ", idx + len(name))
-            command = text[end:].strip(" ,.!?") if end != -1 else ""
-            return True, command
+    words = tuple(dict.fromkeys((*(w.lower() for w in wake_words), *WAKE_VARIANTS)))
     tokens = text.split()
-    for i, raw in enumerate(tokens[:4]):
-        token = raw.strip(",.!?")
-        if len(token) >= 5 and _wake_score(token, words) >= 0.78:
+    for i, raw in enumerate(tokens[:3]):
+        token = raw.lower().strip(",.!?")
+        if token in words or (len(token) >= 5 and _wake_score(token, words) >= 0.78):
             return True, " ".join(tokens[i + 1:]).strip(" ,.!?")
     return False, text
 
@@ -425,23 +399,30 @@ def wait_speech(timeout: float = 30.0) -> None:
         time.sleep(0.05)
 
 
-def speak(text: str, *, block: bool = False) -> None:
+def _sentences(text: str, size: int = 300) -> list[str]:
+    """Куски по предложениям, чтобы длинное чтение начиналось сразу и обрывалось по «стоп»."""
+    chunks: list[str] = []
+    for part in re.split(r"(?<=[.!?])\s+", text):
+        if chunks and len(chunks[-1]) + len(part) < size:
+            chunks[-1] += " " + part
+        else:
+            chunks.append(part)
+    return [c for c in chunks if c.strip()]
+
+
+def speak(text: str, *, block: bool = False, full: bool = False) -> None:
     if not _cfg("voice.tts_enabled", True):
         return
-    clean = clean_for_speech(text)
+    clean = clean_for_speech(text, 100_000 if full else None)
     if not clean:
         return
     _ensure_worker()
     done = threading.Event()
-    _queue.put((clean, done))
+    for chunk in _sentences(clean):
+        done = threading.Event()
+        _queue.put((chunk, done))
     if block:
         done.wait(timeout=60)
-
-
-def narrate(text: str) -> None:
-    """Короткий комментарий по ходу работы, если включён voice.narrate."""
-    if _cfg("voice.narrate", True):
-        speak(clean_for_speech(text, 140))
 
 
 def prewarm(phrases: tuple[str, ...] = (

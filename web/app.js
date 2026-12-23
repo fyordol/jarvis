@@ -15,6 +15,9 @@ const fileMd = document.getElementById("fileMd");
 const filePdf = document.getElementById("filePdf");
 const fileImg = document.getElementById("fileImg");
 const fileText = document.getElementById("fileText");
+const fileEdit = document.getElementById("fileEdit");
+const editBtn = document.getElementById("editBtn");
+let shown = null;
 
 let ready = false;
 let busy = false;
@@ -162,6 +165,10 @@ function hideViews() {
   filePdf.hidden = true;
   fileImg.hidden = true;
   fileText.hidden = true;
+  fileEdit.hidden = true;
+  editBtn.hidden = true;
+  editBtn.textContent = "править";
+  shown = null;
   fileMd.replaceChildren();
   filePdf.removeAttribute("src");
   fileImg.removeAttribute("src");
@@ -200,6 +207,10 @@ async function showFile(item) {
       return;
     }
     const text = data.text || "";
+    if (item.id) {
+      shown = { item, text };
+      editBtn.hidden = false;
+    }
     if ((data.kind || kind) === "md" || looksMd(text)) {
       fileMd.replaceChildren(renderMarkdown(text));
       fileMd.hidden = false;
@@ -220,7 +231,9 @@ function paintTabs() {
     b.textContent = item.name || "файл";
     b.title = item.path || item.name || "";
     if (fileKey(item) === activeKey) b.className = "on";
-    b.addEventListener("click", () => showFile(item));
+    b.addEventListener("click", () => {
+      if (leaveEditor()) showFile(item);
+    });
     return b;
   }));
 }
@@ -232,8 +245,55 @@ function applyFiles(list) {
   if (keys === prev) return;
   openFiles = list;
   paintTabs();
-  showFile(list[list.length - 1]);
+  if (fileEdit.hidden) showFile(list[list.length - 1]);
 }
+
+function leaveEditor() {
+  if (fileEdit.hidden || fileEdit.value === shown.text) return true;
+  return window.confirm("Выйти без сохранения?");
+}
+
+async function saveEditor() {
+  const { item } = shown;
+  try {
+    const r = await fetch("/api/file", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: String(item.id), text: fileEdit.value }),
+    });
+    const data = await r.json();
+    if (!r.ok || !data.ok) {
+      addMsg("sys", data.error || "не сохранилось");
+      return;
+    }
+    addMsg("sys", `сохранил ${item.name}`);
+    await showFile(item);
+  } catch {
+    addMsg("sys", "нет связи с jarvis");
+  }
+}
+
+editBtn.addEventListener("click", () => {
+  if (!shown) return;
+  if (!fileEdit.hidden) {
+    saveEditor();
+    return;
+  }
+  fileMd.hidden = true;
+  fileText.hidden = true;
+  fileEdit.value = shown.text;
+  fileEdit.hidden = false;
+  editBtn.textContent = "сохранить";
+  fileEdit.focus();
+});
+
+fileEdit.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && leaveEditor()) showFile(shown.item);
+  if (e.key.toLowerCase() === "s" && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    saveEditor();
+  }
+});
 
 function renderVoice(v) {
   if (!v) return;
@@ -283,6 +343,7 @@ async function pollEvents() {
       lastEvent = data.last || 0;
     } else {
       for (const e of data.events) {
+        if (e.id <= lastEvent) continue;
         addMsg(e.role, e.text, e.role === "you");
         lastEvent = e.id;
       }
@@ -384,6 +445,7 @@ form.addEventListener("submit", async (e) => {
       body: JSON.stringify({ text }),
     });
     const data = await r.json();
+    await pollEvents();
     if (!r.ok || data.ok === false) {
       addMsg("bot", data.error || "не вышло");
     } else {
@@ -411,10 +473,13 @@ logEl.addEventListener("click", (e) => {
   if (!btn) return;
   const path = btn.getAttribute("data-path");
   if (!path) return;
-  applyFiles([...openFiles.filter((x) => x.path !== path), { path, name: path.split(/\\|\//).pop(), kind: path.toLowerCase().endsWith(".pdf") ? "pdf" : "md" }]);
+  if (!leaveEditor()) return;
+  const item = { path, name: path.split(/\\|\//).pop(), kind: path.toLowerCase().endsWith(".pdf") ? "pdf" : "md" };
+  openFiles = [...openFiles.filter((x) => x.path !== path), item];
+  showFile(item);
 });
 
-addMsg("sys", "слева файлы, справа чат.");
+addMsg("sys", "слева файлы, справа чат. стоп — клавиша pause.");
 refreshStatus();
 setInterval(refreshStatus, 1200);
 pollEvents();

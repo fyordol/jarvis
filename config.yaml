@@ -1,96 +1,36 @@
-llm:
-  api_url: "http://127.0.0.1:8080/v1/chat/completions"
-  default_model: "qwen"
-  models:
-    planner: "qwen"
-    vision: "qwen"
-    agent: "qwen"
-    screen_agent: "qwen"
-    calculator: "qwen"
-    terminal_agent: "qwen"
-    search: "qwen"
-    homework: "qwen"
-    brain: "qwen"
-  retry_count: 1
-  retry_delay_sec: 0.4
-  max_tokens:
-    vision: 180
-    screen_agent: 360
-    planner: 360
-    agent: 200
-    calculator: 32
-    terminal_agent: 80
-    search: 24
-    homework: 2200
-    brain: 900
+agent:
+  # auto: Composer, если есть CURSOR_API_KEY (в .env), иначе локальная модель. Можно cursor или local.
+  backend: auto
+  max_steps: 16
+  session_idle_min: 20
+  session_max_turns: 25
 
 composer:
   enabled: true
   model: composer-2.5
   api_key: ""
-  min_words: 8
-  homework: false
-  every_command: false
 
-brain:
-  enabled: true
-  city: "Мытищи"
-  max_rounds: 6
+# Для backend local: llama-server или любой OpenAI-совместимый API (ключ: api_key или LLM_API_KEY в .env).
+llm:
+  api_url: "http://127.0.0.1:8080/v1/chat/completions"
+  model: "qwen"
+  api_key: ""
+  max_tokens: 1500
   timeout_sec: 90
-  python_timeout_sec: 60
-  web_chars: 3500
+  retry_count: 1
+  retry_delay_sec: 0.4
+
+safety:
   confirm_risky_code: true
   confirm_messages: true
-  browser_search: true
-  browser_wait_sec: 3
-  headless_timeout_sec: 20
-
-code:
-  max_rounds: 3
-  timeout_sec: 60
-  scripts_dir: ""
-
-fetch:
-  max_chars: 12000
-  summary_chars: 800
-  timeout_sec: 15
-
-click:
-  recover: true
-  tab_limit: 16
-  find_enter: true
-
-search:
-  llm_rewrite_over_words: 4
-  engine: yandex
-  browser: yandex
-
-homework:
-  diary_url: "https://authedu.mosreg.ru/diary/homeworks/homeworks"
-  use_diary: true
-  diary_wait_sec: 5
-  grade: ""
-  output_dir: ""
-  folders: []
-  max_age_days: 4
-  max_tasks: 6
-  scan_budget_sec: 1.5
-  shot_max_size: 1600
-  extract_max_tokens: 900
-  extract_timeout_sec: 90
-  solve_timeout_sec: 300
-  open_gdz: true
-  textbooks:
-    алгебра: ""
-    геометрия: ""
-    русский: ""
+  python_timeout_sec: 60
 
 voice:
   wake_words: ["джарвис", "жарвис", "jarvis"]
-  require_wake_word: false
   ptt_key: scrolllock
+  stop_key: pause
   ptt_tap_sec: 0.28
-  tts_enabled: false
+  tts_enabled: true
   tts_engines: ["silero", "piper", "edge", "pyttsx3"]
   silero_model: "silero_v4_ru.pt"
   silero_speaker: "aidar"
@@ -103,17 +43,35 @@ voice:
   edge_retries: 2
   tts_volume: 1000
   tts_max_chars: 350
-  narrate: false
   tts_rate: 180
   pause_threshold: 1.35
   non_speaking_duration: 0.65
   mic_name: ""
   min_energy: 80
-  phrase_time_limit: 0
-  followup_timeout: 7
 
-message:
-  app: telegram
+watch:
+  enabled: true
+  folders: ["Downloads", "Downloads/Telegram Desktop"]
+  extensions: ["pdf", "docx"]
+  keywords: ["ticket", "билет", "bilet", "exam"]
+  poll_sec: 2
+
+screen:
+  max_size: 1280
+  jpeg_quality: 75
+  uia_timeout_sec: 0.7
+  uia_depth: 14
+
+search:
+  engine: yandex
+  browser: yandex
+  headless_timeout_sec: 20
+
+files:
+  search_budget_sec: 3.5
+
+memory:
+  history_max: 20
 
 ui:
   host: "127.0.0.1"
@@ -141,31 +99,6 @@ llama:
 mouse:
   move_duration: 0.0
 
-timing:
-  after_click: 0.12
-  after_open: 0.8
-
-files:
-  allowed_roots:
-    - desktop
-    - documents
-    - downloads
-    - jarvis
-  search_max: 40
-  search_budget_sec: 3.5
-
-downloads:
-  watch: true
-  poll_sec: 2
-  remember: 80
-  folder: ""
-
-terminal:
-  enabled: true
-  llm_agent_enabled: false
-  timeout_sec: 30
-  allowed_binaries: ["git", "python", "pip", "py", "node", "npm", "dir", "echo", "type", "where", "pytest"]
-
 bus:
   enabled: true
   poll_ms: 60
@@ -173,20 +106,4 @@ bus:
 remote:
   telegram_enabled: false
   telegram_token: ""
-
-dialog:
-  history_max: 20
-
-vision:
-  min_confidence: 0.35
-  ocr_enabled: true
-  verify_clicks: false
-  retry_count: 0
-  replan_count: 1
-  jpeg_quality: 80
-  max_size: 1280
-  shot_ttl_sec: 0.2
-  timeout_sec: 45
-  uia_enabled: true
-  uia_timeout_sec: 0.7
-  uia_depth: 12
+  telegram_chat_id: ""

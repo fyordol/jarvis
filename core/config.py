@@ -1,7 +1,8 @@
-"""Загрузка config.yaml."""
+"""Загрузка config.yaml и секретов."""
+import os
 from typing import Any
 
-from core.paths import CONFIG_PATH
+from core.paths import CONFIG_PATH, REPO_ROOT
 
 _CONFIG: dict | None = None
 
@@ -68,8 +69,12 @@ def get(path: str, default: Any = None) -> Any:
     return node
 
 
-def model_for(role: str) -> str:
-    models = get("llm.models", {}) or {}
-    if isinstance(models, dict) and role in models:
-        return str(models[role])
-    return str(get("llm.default_model", "qwen"))
+def secret(name: str) -> str:
+    """Ключ из .env рядом с Jarvis, иначе из окружения."""
+    env = REPO_ROOT / ".env"
+    if env.is_file():
+        for line in env.read_text(encoding="utf-8-sig").splitlines():
+            key, sep, val = line.strip().partition("=")
+            if sep and key.strip() == name:
+                return val.strip().strip('"').strip("'")
+    return str(os.environ.get(name) or "").strip()
