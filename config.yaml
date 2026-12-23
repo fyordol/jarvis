@@ -30,8 +30,8 @@ voice:
   ptt_key: scrolllock
   stop_key: pause
   ptt_tap_sec: 0.28
-  tts_enabled: true
-  tts_engines: ["silero", "piper", "edge", "pyttsx3"]
+  tts_enabled: false
+  tts_engines: ["silero", "piper", "pyttsx3", "edge"]
   silero_model: "silero_v4_ru.pt"
   silero_speaker: "aidar"
   silero_threads: 4
@@ -51,7 +51,7 @@ voice:
 
 watch:
   enabled: true
-  folders: ["Downloads", "Downloads/Telegram Desktop"]
+  folders: ["Downloads", "Downloads/Telegram Desktop", "Documents/Telegram Desktop"]
   extensions: ["pdf", "docx"]
   keywords: ["ticket", "билет", "bilet", "exam"]
   poll_sec: 2

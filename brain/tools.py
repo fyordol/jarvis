@@ -317,7 +317,7 @@ def say(text: str = "", path: str = "") -> str:
     if not str(text).strip():
         return "не прочитал: нечего читать"
     if not get("voice.tts_enabled", True):
-        return "озвучка выключена в config.yaml"
+        return "озвучка выключена, весь текст в чате" if path else "озвучка выключена в config.yaml"
     speak(str(text), full=True)
     return "читаю вслух"
 

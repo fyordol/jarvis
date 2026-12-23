@@ -15,7 +15,7 @@ _started = False
 
 
 def folders() -> list[Path]:
-    raw = get("watch.folders", ["Downloads", "Downloads/Telegram Desktop"])
+    raw = get("watch.folders", ["Downloads", "Downloads/Telegram Desktop", "Documents/Telegram Desktop"])
     return [Path(p) if Path(p).is_absolute() else Path.home() / p for p in raw]
 
 
